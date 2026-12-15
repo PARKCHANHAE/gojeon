@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고전 교실 게임 — 선생님 화면</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="fonts/pretendard/Pretendard-Regular.css">
+<link rel="stylesheet" href="fonts/notoserif/NotoSerifKR-700.css">
+<link rel="stylesheet" href="fonts/notoserif/NotoSerifKR-900.css">
+<link rel="stylesheet" href="fonts/pretendard/Pretendard-SemiBold.css">
+<link rel="stylesheet" href="fonts/pretendard/Pretendard-Bold.css">
+<link rel="stylesheet" href="fonts/pretendard/Pretendard-ExtraBold.css">
+<link rel="stylesheet" href="css/dirs.css">
+<link rel="stylesheet" href="css/game.css">
+</head><body>
+<div id="app" class="host"></div>
+<script src="js/peerjs.min.js"></script>
+<script src="js/qrcode.js"></script>
+<script src="js/net.js"></script>
+<script src="js/chapters.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/app.js"></script>
+<script src="js/heungbu.js"></script>
+<script src="js/indang.js"></script>
+<script src="js/bak.js"></script>
+<script src="js/words.js"></script>
+<script src="js/letter.js"></script>
+<script src="js/tokki.js"></script>
+<script src="js/heosaeng.js"></script>
+<script src="js/pihwa.js"></script>
+<script>
+  const g = NET.params.get("game");
+  if (!APP.games[g]) location.href = "index.html";
+  else { document.title = APP.games[g].title + " — 선생님 화면"; document.body.classList.add("t-" + g, "dirB"); APP.hostBoot(g); }
+</script>
+</body></html>

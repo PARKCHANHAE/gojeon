@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고전 교실 게임</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="fonts/pretendard/Pretendard-Regular.css">
+<link rel="stylesheet" href="fonts/notoserif/NotoSerifKR-700.css">
+<link rel="stylesheet" href="fonts/notoserif/NotoSerifKR-900.css">
+<link rel="stylesheet" href="fonts/pretendard/Pretendard-SemiBold.css">
+<link rel="stylesheet" href="fonts/pretendard/Pretendard-Bold.css">
+<link rel="stylesheet" href="fonts/pretendard/Pretendard-ExtraBold.css">
+<style>
+  body.pagebody{background:#F2F4F6;color:#333D4B;font-family:"Pretendard","Malgun Gothic",sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:64px 24px 40px}
+  h1{font-family:inherit;font-weight:800;font-size:40px;color:#191F28;letter-spacing:-.02em;margin-bottom:8px}
+  .sub{color:#8B95A1;font-size:17px;margin-bottom:36px}
+  .g{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  .gc{background:#fff;border-radius:22px;padding:28px 28px 26px;box-shadow:0 2px 12px rgba(0,20,40,.05);display:flex;flex-direction:column}
+  .gc .dot{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:24px;margin-bottom:16px}
+  .gc h2{font-family:"Noto Serif KR",serif;font-weight:900;font-size:26px;color:#191F28;letter-spacing:-.02em;margin-bottom:6px}
+  .gc .tag{font-weight:600;font-size:14px;margin-bottom:12px}
+  .gc p{line-height:1.65;margin-bottom:22px;font-size:15.5px;color:#4E5968;flex:1}
+  .gc a{align-self:flex-start;display:inline-block;text-decoration:none;border-radius:12px;font-weight:700;font-size:16px;padding:13px 22px;color:#fff}
+  .gc .seal{width:46px;height:46px;border-radius:7px;background:#C8372D;color:#FFF7F2;font-family:"Noto Serif KR",serif;font-weight:900;font-size:16px;line-height:1.05;display:flex;align-items:center;justify-content:center;text-align:center;
+    box-shadow:inset 0 0 0 3px #C8372D,inset 0 0 0 5px rgba(255,240,230,.85);transform:rotate(-4deg);margin-bottom:14px}
+  .gc .seal.one{font-size:25px}
+  .gc .work{font-family:"Noto Serif KR",serif;font-weight:700;color:#C8372D;font-size:14px;margin-bottom:4px}
+  h1{font-family:"Noto Serif KR",serif!important;font-weight:900!important}
+  .gc a:hover{filter:brightness(1.06)}
+  .th-heungbu .dot{background:#FFF1E7}.th-heungbu .tag{color:#E0560F}.th-heungbu a{background:#FF7A2F}
+  .th-indang .dot{background:#EAF2FF}.th-indang .tag{color:#1B54C9}.th-indang a{background:#2F7CF6}
+  .th-bak .dot{background:#E7F8EF}.th-bak .tag{color:#0B8A50}.th-bak a{background:#16B26B}
+  .th-letter .dot{background:#F1EDFF}.th-letter .tag{color:#5534D8}.th-letter a{background:#7B5CFA}
+  .th-tokki .tag{color:#0B7C87}.th-tokki a{background:#0FA3B1}
+  .th-heosaeng .tag{color:#8C5A12}.th-heosaeng a{background:#B7791F}
+  .th-pihwa .tag{color:#A61E4D}.th-pihwa a{background:#D6336C}
+  .foot{margin-top:28px;line-height:1.8;font-size:14px;color:#8B95A1}
+  @media (max-width:760px){.g{grid-template-columns:1fr}}
+</style></head><body class="pagebody">
+<div class="wrap">
+  <h1>고전 교실 게임</h1>
+  <div class="sub">선생님은 교실 모니터에서 시작하고, 학생들은 화면의 QR을 찍어 들어옵니다.</div>
+  <div class="g">
+    <div class="gc th-heungbu"><div class="seal">興<br>夫</div><div class="work">〈흥부전〉</div>
+      <h2 class="serif">흥부네 마을</h2>
+      <div class="tag">모둠 대항 · 모둠당 폰 1대 · 6~8년</div>
+      <p>나눌까, 쌓아 둘까, 빼앗을까? 다섯 가문이 한 마을에서 6~8년을 버팁니다. 다친 제비와 박씨가 가문의 운명을 바꿉니다.</p>
+      <a id="h1" href="host.html?game=heungbu">선생님 화면으로 시작</a>
+    </div>
+    <div class="gc th-indang"><div class="seal">沈<br>淸</div><div class="work">〈심청전〉</div>
+      <h2 class="serif">인당수 항해</h2>
+      <div class="tag">반 전체 · 1인 1폰 · 숨은 배신자</div>
+      <p>남경 상선을 타고 인당수를 건너라. 배 안에는 용왕의 첩자가 숨어 있고, 단 한 사람 심청만이 그들을 알고 있습니다.</p>
+      <a id="h2" href="host.html?game=indang">선생님 화면으로 시작</a>
+    </div>
+    <div class="gc th-bak"><div class="seal one">瓢</div><div class="work">〈흥부전〉 · 놀부 박 대목</div>
+      <h2 class="serif">놀부의 박타기</h2>
+      <div class="tag">개인전 · 1인 1폰 · 15분 · 배짱과 눈치</div>
+      <p>박을 하나씩 탈 때마다 더 탈까, 집에 갈까? 금은보화를 나눠 갖다가도 같은 재앙이 두 번 나오면 날벼락! 앞의 게임이 일찍 끝났을 때 붙이기 좋습니다.</p>
+      <a id="h3" href="host.html?game=bak">선생님 화면으로 시작</a>
+    </div>
+    <div class="gc th-letter"><div class="seal">雲<br>英</div><div class="work">〈운영전〉</div>
+      <h2 class="serif">운영의 비밀 편지</h2>
+      <div class="tag">두 편 대결 · 한 판 15~20분 · 낱말 연상</div>
+      <p>출제자만 아는 우리 편 편지를 한 낱말 힌트로 찾아라. 안평대군의 눈을 열면 그 자리에서 패배! 말과 생각으로 겨루는 게임입니다.</p>
+      <a id="h4" href="host.html?game=letter">선생님 화면으로 시작</a>
+    </div>
+    <div class="gc th-tokki"><div class="seal one">兎</div><div class="work">〈토끼전〉</div>
+      <h2 class="serif">토끼의 간</h2>
+      <div class="tag">무리 대항 · 1인 1폰 · 6판 21분 · 허세와 간파</div>
+      <p>우리 무리 조개만 보고 "용궁에 게가 열두 개 이상 있소!" 더 크게 부를까, "거짓말이오!" 외칠까? 토끼처럼 둘러대고 용왕처럼 속지 마세요.</p>
+      <a id="h5" href="host.html?game=tokki">선생님 화면으로 시작</a>
+    </div>
+    <div class="gc th-heosaeng"><div class="seal">許<br>生</div><div class="work">〈허생전〉</div>
+      <h2 class="serif">허생의 장사</h2>
+      <div class="tag">개인전 · 1인 1폰 · 9~13분 · 소문과 눈치</div>
+      <p>장날마다 100냥을 과일·말총·소금·비단에 나눠 겁니다. 모두가 소문을 좇아 몰리면 손해, 남들이 비운 곳에 수요가 터지면 대박. 허생처럼 매점할 수도!</p>
+      <a id="h6" href="host.html?game=heosaeng">선생님 화면으로 시작</a>
+    </div>
+    <div class="gc th-pihwa"><div class="seal">朴<br>氏</div><div class="work">〈박씨전〉</div>
+      <h2 class="serif">피화당 싸움</h2>
+      <div class="tag">두 편 대결 · 1인 1폰 · 10~15분 · 작전과 수 읽기</div>
+      <p>판마다 지키는 박씨 부인 편과 쳐들어가는 용골대 편이 바뀝니다. 병사를 다섯 문에 몰래 나눠 보내고, 상대가 어디를 비울지 읽으세요.</p>
+      <a id="h7" href="host.html?game=pihwa">선생님 화면으로 시작</a>
+    </div>
+  </div>
+  <div class="foot">· 학생은 이 페이지가 아니라 선생님 화면에 뜨는 QR로 들어옵니다.<br>· 선생님 화면을 새로 고침해도 진행 상황은 이어집니다. 처음부터 하려면 화면 왼쪽 아래 ‘새 게임’을 누르세요.</div>
+</div>
+<script>
+  const ps = new URLSearchParams(location.search).get("ps");
+  if (ps) for (const id of ["h1","h2","h3","h4","h5","h6","h7"]) document.getElementById(id).href += "&ps=" + encodeURIComponent(ps);
+</script>
+<div class="maker">© made by 짜내쌤</div>
+</body></html>
