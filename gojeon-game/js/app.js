@@ -127,7 +127,7 @@
       left: (tok) => { delete sent[tok]; render(); },
       status: (s) => { status = s; render(); },
     });
-    window.__host = { get st() { return st; }, api, G };      // 시험용
+    window.__host = { get st() { return st; }, api, G, net: host };      // 시험용
     /* 규칙 설명 슬라이드 (선생님 화면에만, 게임 진행과 무관) */
     const rulesOf = () => { const s0 = window.APP_CH && APP_CH.sourceSlide(gameId); return (s0 ? [s0] : []).concat(G.rules(st)); };
     let slide = -1; const ov = document.createElement("div"); ov.id = "slides"; document.body.appendChild(ov);
@@ -168,7 +168,7 @@
     let code = (NET.params.get("room") || "").toUpperCase();
     let last = null, status = "connecting", client = null;
     function bar() {
-      const m = { online: "", connecting: "연결 중…", lost: "연결이 끊겼어요. 다시 잇는 중…", "no-host": "선생님 화면을 찾는 중…", error: "연결 오류, 다시 시도 중…" }[status] || "";
+      const m = { online: "", connecting: "연결 중…", retry: "반 친구들이 한꺼번에 들어오는 중이라 조금 걸려요. 그대로 기다려 주세요…", lost: "연결이 끊겼어요. 다시 잇는 중…", "no-host": "선생님 화면을 찾는 중… (선생님 화면이 켜져 있어야 해요)", error: "연결 오류, 다시 시도 중…" }[status] || "";
       return m ? `<div class="pbar">${m}</div>` : "";
     }
     function draw() {
@@ -188,7 +188,7 @@
         try { document.getElementById("nm").focus(); } catch (e) {}
         return;
       }
-      if (!last) { root.__html = ""; root.innerHTML = bar() + `<div class="ph"><h1>연결 중…</h1><p class="muted">선생님 화면이 켜져 있어야 해요.</p></div>`; return; }
+      if (!last) { root.__html = ""; root.innerHTML = bar() + `<div class="ph"><h1>연결 중…</h1><p class="muted">반 전체가 한꺼번에 들어올 때는 30초쯤 걸릴 수 있어요.<br>화면을 끄거나 새로 고치지 말고 기다려 주세요.</p></div>`; return; }
       const G = APP.games[last.game];
       if (!document.body.classList.contains("t-" + last.game)) { document.body.className = document.body.className.replace(/\bt-\w+/g, "").trim() + " t-" + last.game + (document.body.classList.contains("dirB") ? "" : " dirB"); }
       const html = bar() + (last.s === "kicked" ? `<div class="ph"><h1>입장이 취소됐어요</h1><p>선생님이 이 폰의 입장을 취소했어요. 다시 들어가려면 아래를 누르세요.</p><button class="pbtn" data-send="rejoin">다시 입장하기</button></div>`
