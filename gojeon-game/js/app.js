@@ -175,6 +175,7 @@
     let last = null, status = "connecting", client = null;
     function bar() {
       const m = { online: "", connecting: "연결 중…", retry: "반 친구들이 한꺼번에 들어오는 중이라 조금 걸려요. 그대로 기다려 주세요…", lost: "연결이 끊겼어요. 다시 잇는 중…", "no-host": "선생님 화면을 찾는 중… (선생님 화면이 켜져 있어야 해요)", error: "연결 오류, 다시 시도 중…",
+        "server-blocked": "📵 지금 연결된 와이파이에서는 게임 서버에 닿지 못해요. <b>와이파이를 끄고 데이터(LTE·5G)로</b> 바꿔 주세요. 바꾸면 저절로 다시 이어져요. (데이터였다면 반대로 와이파이로)",
         blocked: "📵 이 와이파이에서는 선생님 화면과 직접 연결이 막히는 것 같아요. <b>와이파이를 끄고 데이터로</b> 바꿔 보세요. (데이터였다면 반대로 학교 와이파이로) 바꾸면 저절로 다시 이어져요." }[status] || "";
       return m ? `<div class="pbar">${m}</div>` : "";
     }

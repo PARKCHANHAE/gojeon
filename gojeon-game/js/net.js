@@ -122,7 +122,8 @@
     }
     newPeer() {
       try { if (this.peer) this.peer.destroy(); } catch (e) {}
-      const peer = new Peer(undefined, peerOptions()); this.peer = peer; this.peerAt = Date.now();
+      // 아이디를 폰에서 직접 만듦 → 연결 서버에 '아이디 받아 오기' 요청을 따로 보내지 않음(그 요청만 막히는 망에서도 들어올 수 있게)
+      const peer = new Peer("gjc-" + randToken(), peerOptions()); this.peer = peer; this.peerAt = Date.now();
       peer.socket.on("message", (m) => {                       // 중계로 온 화면
         if (!this.relay || !m || m.type !== "CANDIDATE" || !m.payload || !m.payload.gj || m.src !== PREFIX + this.code) return;
         const d = m.payload.gj; this.relayAt = Date.now();
@@ -130,10 +131,15 @@
         if (this.h.status && this._relayFirst !== true) { this._relayFirst = true; this.h.status("online"); }
         this.h.view && this.h.view(d);
       });
-      peer.on("open", () => { this.unav = 0; if (this.relay) this.send({ t: "hello", name: this.name }); else this.connect(); });
+      peer.on("open", () => { this.unav = 0; this.netFail = 0; if (this.relay) this.send({ t: "hello", name: this.name }); else this.connect(); });
       peer.on("disconnected", () => { setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (e) {} }, 1500); });
       peer.on("error", (e) => {
         this.lastErr = e.type;
+        // 연결 서버에 아예 닿지 못함(학교 와이파이 등이 막음) → 데이터로 바꾸라고 안내
+        if (!peer.open && ["network", "socket-error", "socket-closed", "server-error"].includes(e.type)) {
+          this.netFail = (this.netFail || 0) + 1;
+          if (this.netFail >= 2 || Date.now() - this.t0 > 15000) { this.h.status && this.h.status("server-blocked"); return; }
+        }
         this.h.status && this.h.status(e.type === "peer-unavailable" ? "no-host" : "error");
         if (e.type === "peer-unavailable") {
           this.connAt = 0;                                            // 선생님 화면을 못 찾음 → 다음 점검 때 바로 다시 시도
@@ -147,7 +153,7 @@
       if (!peer || peer.destroyed) return this.newPeer();
       if (!peer.open) {
         if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} }
-        else if (Date.now() - this.peerAt > 25000) this.newPeer();   // 25초 넘게 안 열리면 새로
+        else if (Date.now() - this.peerAt > (this.netFail ? 10000 : 25000)) this.newPeer();   // 안 열리면 새로 (망 오류가 났으면 10초마다 — 데이터로 바꾸면 바로 붙게)
         return;
       }
       if (this.relay) return;

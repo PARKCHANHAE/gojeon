@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"><script>(function(){var V="202612181353";try{fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){if(j&&j.v&&j.v!==V){var u=new URL(location.href);if(u.searchParams.get("_v")===j.v)return;u.searchParams.set("_v",j.v);location.replace(u.href)}}).catch(function(){})}catch(e){}})();</script><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="ko"><head><meta charset="utf-8"><script>(function(){var V="202612181401";try{fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){if(j&&j.v&&j.v!==V){var u=new URL(location.href);if(u.searchParams.get("_v")===j.v)return;u.searchParams.set("_v",j.v);location.replace(u.href)}}).catch(function(){})}catch(e){}})();</script><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>접속 점검 — 고전 교실 게임</title>
 <link rel="stylesheet" href="fonts/pretendard/Pretendard-Regular.css">
 <link rel="stylesheet" href="fonts/pretendard/Pretendard-Bold.css">
@@ -45,9 +45,9 @@
     <p class="res" id="res"></p>
   </div>
 </div>
-<script src="js/peerjs.min.js?v=202612181353"></script>
-<script src="js/turn.js?v=202612181353"></script>
-<script src="js/net.js?v=202612181353"></script>
+<script src="js/peerjs.min.js?v=202612181401"></script>
+<script src="js/turn.js?v=202612181401"></script>
+<script src="js/net.js?v=202612181401"></script>
 <script>
   const $ = (id) => document.getElementById(id);
   const q = new URLSearchParams(location.search); if (q.get("room")) $("code").value = q.get("room").toUpperCase();
@@ -64,10 +64,11 @@
     }
     const tk = setInterval(() => {
       const ok = st.filter((s) => s === "ok").length, bad = st.filter((s) => s === "blocked").length, sec = Math.round((Date.now() - t0) / 1000);
-      cells.forEach((el, i) => { el.className = st[i] === "ok" ? "ok" : st[i] === "blocked" ? "bad" : st[i] ? "c" : ""; });
+      cells.forEach((el, i) => { el.className = st[i] === "ok" ? "ok" : st[i] === "blocked" || st[i] === "server-blocked" ? "bad" : st[i] ? "c" : ""; });
       $("cnt").textContent = ok; $("time").textContent = sec + "초";
       if (ok === N && !doneAt) { doneAt = sec;
         $("res").innerHTML = `✅ ${N}명 모두 ${sec}초 만에 들어왔어요. 이 망에서는 반 전체 접속에 문제가 없어요.<br><span class="muted">선생님 화면 대기실에서 확인한 뒤, [새 게임]을 눌러 주세요.</span>`; }
+      else if (!doneAt && st.filter((s) => s === "server-blocked").length >= Math.max(2, N / 5)) $("res").innerHTML = `⛔ 이 와이파이에서는 <b>게임 서버(0.peerjs.com)에 아예 닿지 못해요.</b> 학교 망이 막고 있을 가능성이 커요.<br><span class="muted">학생들은 데이터(LTE·5G)로 접속하게 하거나, 학교 정보 담당 선생님께 0.peerjs.com 접속 허용을 문의하세요.</span>`;
       else if (!doneAt && bad >= Math.max(2, N / 5)) $("res").innerHTML = `📵 ${bad}명이 '직접 연결이 막힘' 상태예요. 이 와이파이가 폰↔선생님 PC 연결을 막고 있을 가능성이 커요.<br><span class="muted">학생들은 데이터로 접속하게 하거나, 안내 문서의 '중계 서버' 항목을 참고하세요.</span>`;
       else if (!doneAt && sec >= 90) $("res").innerHTML = `⏳ 90초가 지났는데 ${N - ok}명이 아직이에요. 방 번호가 맞는지, 선생님 화면이 켜져 있는지 확인해 주세요.`;
     }, 500);
