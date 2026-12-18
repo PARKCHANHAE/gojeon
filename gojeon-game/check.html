@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="ko"><head><meta charset="utf-8"><script>(function(){var V="202612181353";try{fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){if(j&&j.v&&j.v!==V){var u=new URL(location.href);if(u.searchParams.get("_v")===j.v)return;u.searchParams.set("_v",j.v);location.replace(u.href)}}).catch(function(){})}catch(e){}})();</script><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>접속 점검 — 고전 교실 게임</title>
 <link rel="stylesheet" href="fonts/pretendard/Pretendard-Regular.css">
 <link rel="stylesheet" href="fonts/pretendard/Pretendard-Bold.css">
@@ -45,9 +45,9 @@
     <p class="res" id="res"></p>
   </div>
 </div>
-<script src="js/peerjs.min.js?v=202612181249"></script>
-<script src="js/turn.js?v=202612181249"></script>
-<script src="js/net.js?v=202612181249"></script>
+<script src="js/peerjs.min.js?v=202612181353"></script>
+<script src="js/turn.js?v=202612181353"></script>
+<script src="js/net.js?v=202612181353"></script>
 <script>
   const $ = (id) => document.getElementById(id);
   const q = new URLSearchParams(location.search); if (q.get("room")) $("code").value = q.get("room").toUpperCase();
