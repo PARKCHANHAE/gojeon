@@ -57,16 +57,55 @@
   function scoreBar(st) {
     return `<div class="sbar">${[0, 1].map((t) => `<div class="sb ${t === 0 ? "l" : "r"}"><div class="sbn">${tname(t)}</div><div class="sbr">${st.phase === "lobby" ? "" : side(st, t)}</div><div class="sbs" data-n="sc${t}">${st.score[t]}</div></div>`).join('<div class="sbvs">점</div>')}</div>`;
   }
+  /* 피화당 지도: 담장 둘레의 네 문과 뒤뜰. 공개 때는 용골대 군사가 담장 밖에서 진군해 오고, 문마다 '뚫림/막음' 도장 */
+  const SPOT = [   // 동문·서문·남문·북문·뒤뜰 — 문 자리(g), 담장 밖 용골대 군사(o), 담장 안 박씨 부인 군사(i), 이름표(l)
+    { g: [740, 365], o: [878, 365], i: [658, 365], l: [878, 290] },
+    { g: [260, 365], o: [122, 365], i: [342, 365], l: [122, 290] },
+    { g: [500, 540], o: [500, 664], i: [500, 462], l: [638, 664] },
+    { g: [385, 190], o: [385, 66], i: [385, 270], l: [247, 66] },
+    { g: [625, 190], o: [625, 66], i: [625, 270], l: [763, 66] },
+  ];
+  function mapSvg(st, reveal) {
+    const R2 = st.res, A = st.att;
+    const order = reveal ? [0, 1, 2, 3, 4].sort((a, b) => st.vals[a] - st.vals[b] || a - b) : [0, 1, 2, 3, 4];   // 점수 낮은 문부터 공개 → 3점 문이 마지막
+    const tree = (x, y, s, c) => `<g transform="translate(${x} ${y}) scale(${s})"><rect x="-3" y="0" width="6" height="18" fill="#A98673"/><circle cx="0" cy="-6" r="16" fill="${c}"/><circle cx="-9" cy="-14" r="10" fill="${c}" opacity=".85"/><circle cx="10" cy="-13" r="9" fill="${c}" opacity=".8"/></g>`;
+    let g = `<svg class="pmap" viewBox="0 0 1000 720" role="img" aria-label="피화당 지도">
+      <rect x="0" y="0" width="1000" height="720" rx="22" fill="#EEF2EA"/>
+      <path d="M0 640 Q250 615 500 650 T1000 630 V720 H0Z" fill="#E3EADD"/>
+      <rect x="260" y="190" width="480" height="350" fill="#F8F0E6"/>
+      ${tree(705, 245, 0.85, "#F3B6C8")}${tree(530, 240, 0.8, "#9CC5A3")}${tree(300, 505, 0.8, "#9CC5A3")}${tree(700, 505, 0.85, "#F3B6C8")}${tree(300, 245, 0.75, "#F7C9D6")}
+      <g transform="translate(500 372)"><rect x="-78" y="-16" width="156" height="50" fill="#EFE2D2" stroke="#D8C3AA" stroke-width="3"/>
+        ${[-58, -29, 0, 29, 58].map((x) => `<rect x="${x - 4}" y="-16" width="8" height="50" fill="#B98F74"/>`).join("")}
+        <path d="M-108 -12 Q-92 -26 -84 -42 L84 -42 Q92 -26 108 -12 Q50 -23 0 -23 Q-50 -23 -108 -12Z" fill="#4B5160"/></g>
+      <rect x="260" y="190" width="480" height="350" fill="none" stroke="#5B6170" stroke-width="16" stroke-linejoin="round"/>
+      <rect x="260" y="190" width="480" height="350" fill="none" stroke="#FBF8F3" stroke-width="6" stroke-dasharray="26 8"/>`;
+    order.forEach((f, k) => {
+      const S = SPOT[f], v = st.vals[f], t0 = 0.35 + k * 0.78, side = f <= 1;
+      g += side ? `<g class="pm-gate"><rect x="${S.g[0] - 14}" y="${S.g[1] - 30}" width="28" height="60" rx="6" fill="#7A4E3A"/><rect x="${S.g[0] - 22}" y="${S.g[1] - 36}" width="10" height="72" rx="4" fill="#3F4552" transform="translate(${f === 0 ? 34 : 0} 0)"/></g>`
+        : `<g class="pm-gate"><rect x="${S.g[0] - 30}" y="${S.g[1] - 14}" width="60" height="28" rx="6" fill="#7A4E3A"/><rect x="${S.g[0] - 36}" y="${S.g[1] - (f === 2 ? -12 : 22)}" width="72" height="10" rx="4" fill="#3F4552"/></g>`;
+      g += `<g class="pm-label"><rect x="${S.l[0] - 64}" y="${S.l[1] - 21}" width="128" height="42" rx="12" fill="#fff" stroke="#E5E8EB" stroke-width="2"/>
+        <text x="${S.l[0] - 12}" y="${S.l[1] + 8}" class="pm-name">${FIELDS[f]}</text><text x="${S.l[0] + 34}" y="${S.l[1] + 7}" class="pm-star">${"★".repeat(v)}</text></g>`;
+      if (reveal) {
+        const a = R2.sa[f], d = R2.sd[f], win = R2.win[f] === A;
+        const ra = 20 + Math.sqrt(a) * 4.2, rd = 20 + Math.sqrt(d) * 4.2;
+        const dx = (S.o[0] - S.g[0]) * 0.9, dy = (S.o[1] - S.g[1]) * 0.9;
+        g += `<g class="atk" style="--dx:${dx}px;--dy:${dy}px;animation-delay:${t0}s" data-sfx="flip" data-sfxd="${t0}">
+            <line x1="${S.o[0]}" y1="${S.o[1]}" x2="${S.g[0]}" y2="${S.g[1]}" stroke="#4E5968" stroke-width="5" stroke-dasharray="10 8" opacity=".55"/>
+            <circle cx="${S.o[0]}" cy="${S.o[1]}" r="${ra}" fill="#4E5968"/><text x="${S.o[0]}" y="${S.o[1] + 9}" class="pm-n">${a}</text>
+            <text x="${S.o[0] - ra + 4}" y="${S.o[1] - ra + 10}" class="pm-ic">⚔️</text></g>
+          <g class="def" style="animation-delay:${t0 + 0.15}s"><circle cx="${S.i[0]}" cy="${S.i[1]}" r="${rd}" fill="var(--k)"/><text x="${S.i[0]}" y="${S.i[1] + 9}" class="pm-n">${d}</text>
+            <text x="${S.i[0] + rd - 4}" y="${S.i[1] - rd + 10}" class="pm-ic">🌳</text></g>
+          <g class="stamp" style="animation-delay:${t0 + 0.6}s" data-sfx="${win ? "hazard" : "good"}" data-sfxd="${t0 + 0.6}">
+            <rect x="${S.g[0] - 50}" y="${S.g[1] - 21}" width="100" height="42" rx="21" fill="${win ? "#E5484D" : "#fff"}" stroke="${win ? "#E5484D" : "var(--k)"}" stroke-width="4"/>
+            <text x="${S.g[0]}" y="${S.g[1] + 8}" class="pm-st" fill="${win ? "#fff" : "var(--k2)"}">${win ? "뚫림!" : "막음!"}</text>
+            ${!win && a === d ? `<text x="${S.g[0]}" y="${S.g[1] + 40}" class="pm-tie">같은 수 → 지킴</text>` : ""}</g>`;
+      } else g += `<text x="${S.o[0]}" y="${S.o[1] + 12}" class="pm-q">?</text>`;
+    });
+    if (!reveal) g += `<text x="500" y="705" class="pm-hint">용골대 군사는 담장 밖 어느 문으로 몰려올까?</text>`;
+    return g + `</svg>`;
+  }
   function fieldsHtml(st, reveal) {
-    const R2 = st.res, A = st.att, D = 1 - A;
-    return `<div class="fields">${FIELDS.map((F, f) => {
-      if (!reveal) return `<div class="fd"><div class="fdv">${"★".repeat(st.vals[f])}</div><div class="fdn serif">${F}</div><div class="muted">${st.vals[f]}점</div></div>`;
-      const a = R2.sa[f], d = R2.sd[f], mx = Math.max(1, ...R2.sa, ...R2.sd), w = R2.win[f];
-      return `<div class="fd pop ${w === A ? "wa" : "wd"}" style="animation-delay:${0.4 + f * 0.7}s" data-sfx="${w === A ? "hazard" : "good"}" data-sfxd="${0.4 + f * 0.7}">
-        <div class="fdv">${"★".repeat(st.vals[f])}</div><div class="fdn serif">${F}</div>
-        <div class="fb2"><div class="col"><i style="height:${(a / mx) * 100}%;background:#4E5968"></i><b>${a}</b><small>⚔️</small></div><div class="col"><i style="height:${(d / mx) * 100}%;background:var(--k)"></i><b>${d}</b><small>🌳</small></div></div>
-        <div class="fdw">${w === A ? "⚔️ 뚫림" : a === d ? "🌳 막음 (같은 수)" : "🌳 막음"}</div></div>`;
-    }).join("")}</div>`;
+    return `<div class="pmwrap">${mapSvg(st, reveal)}</div>`;
   }
   function render(st, api) {
     let h = "";
@@ -109,7 +148,7 @@
         btn = st.round >= st.rounds ? `<button class="hbtn big red" data-act="end">🏆 최종 결과</button>` : `<button class="hbtn big red" data-act="next">⚔️ ${st.round + 1}판 (편 바꾸기)</button>`;
       }
       const prev = st.history.length && st.phase === "deploy" ? st.history[st.history.length - 1] : null;
-      h = `<div class="hhead"><div><span class="phase">${st.round}/${st.rounds}판</span> <span class="htitle serif" style="margin-left:1vw">피화당 싸움</span></div></div>
+      h = `<div class="hhead"><div><span class="phase">${st.round}/${st.rounds}판</span> <span class="htitle serif" style="margin-left:1vw">피화당 싸움</span></div>${APP.stepper(["🤫 몰래 병사 보내기", "⚔️ 싸움 결과"], st.phase === "deploy" ? 0 : 1, [st.round, st.rounds])}</div>
         ${scoreBar(st)}
         <div class="card" style="text-align:center;margin-top:.8vw">${main}</div>
         ${prev ? `<div class="card" style="margin-top:.8vw"><h3>지난 판 배치 (참고하시오)</h3><div class="prev">${FIELDS.map((F, f) => `<span class="chip">${F}: ⚔️${TEAM[prev.att].i}${prev.sa[f]} · 🌳${TEAM[1 - prev.att].i}${prev.sd[f]}</span>`).join(" ")}</div></div>` : ""}

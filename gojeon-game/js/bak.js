@@ -33,11 +33,14 @@
     const deck = BASE.map((v) => ({ k: "T", v: v * R.mult }));
     for (let h = 0; h < HAZ.length; h++) for (let c = 0; c < R.copies; c++) deck.push({ k: "H", h });
     for (const a of st.artsLeft) deck.push({ k: "A", v: a });
-    st.deck = APP.shuffle(deck); st.path = []; st.seen = {}; st.onPath = []; st.last = null; st.busted = null; st.dayGot = {};
+    st.deck = APP.shuffle(deck); st.path = []; st.seen = {}; st.onPath = []; st.last = null; st.busted = null; st.dayGot = {}; st.sawUntil = 0; st.endWhy = null; st.result = null;
     for (const [, p] of named(st)) { p.inside = true; p.bag = 0; p.choice = null; p.busted = false; }
     st.phase = "dayStart";
   }
+  const SAW = 1700;      // 톱질 연출 시간(ms): 이 동안에는 결과를 숨기고 박을 켜는 모습만 보여 줌
   function reveal(st) {
+    const pre = inside(st); st.sawIns = pre.map(([, p]) => p.name); st.sawBag = pre.length ? pre[0][1].bag : 0;
+    st.revAt = Date.now(); st.sawUntil = st.openAt = st.revAt + SAW; st.endWhy = null;
     const c = st.deck.pop(); st.path.push(c);
     // 집에 있는 학생들의 예측 채점 (점수와 무관, 재미용)
     for (const [, p] of named(st)) if (p.pred && p.pred.at === st.path.length) { p.predN = (p.predN || 0) + 1; if ((c.k === "H") === (p.pred.g === "H")) p.predOK = (p.predOK || 0) + 1; p.predLast = (c.k === "H") === (p.pred.g === "H"); p.pred = null; }
@@ -55,16 +58,16 @@
       if (st.seen[c.h] >= 2) {      // 날벼락
         info.bust = true; info.victims = ins.map(([, p]) => p.name); info.lostBag = ins.reduce((a, [, p]) => a + p.bag, 0);
         for (const [, p] of ins) { p.bag = 0; p.inside = false; p.busted = true; p.hits = (p.hits || 0) + 1; }
-        st.last = info; st.phase = "dayEnd"; endDay(st); return;
+        st.last = info; st.phase = "dayEnd"; st.endWhy = "bust"; endDay(st); return;
       }
     }
     st.last = info;
     if (!st.deck.length) {          // 박이 다 떨어짐 → 남은 사람 모두 무사히 귀가
-      for (const [, p] of inside(st)) { p.bank += p.bag; p.bag = 0; p.inside = false; }
-      st.phase = "dayEnd"; endDay(st); return;
+      for (const [, p] of inside(st)) { p.bank += p.bag; st.dayGot[p.name] = p.bag; p.bag = 0; p.inside = false; }
+      st.phase = "dayEnd"; st.endWhy = "empty"; endDay(st); return;
     }
     for (const [, p] of inside(st)) p.choice = null;
-    st.phase = "decide"; st.deadline = Date.now() + st.decSec * 1000;
+    st.phase = "decide"; st.deadline = Date.now() + SAW + st.decSec * 1000;
   }
   function resolve(st) {
     const ins = inside(st);
@@ -73,8 +76,8 @@
     if (go.length === 1 && st.onPath.length) { art = st.onPath.reduce((a, b) => a + b, 0); go[0][1].arts += st.onPath.length; go[0][1].bag += art; st.onPath = []; }
     for (const [, p] of go) { p.bank += p.bag; st.dayGot[p.name] = p.bag; p.got = p.bag; p.bag = 0; p.inside = false; }
     st.result = { go: go.map(([, p]) => ({ n: p.name, v: p.got })), art, stay: inside(st).length };
-    st.deadline = 0;
-    if (!inside(st).length) { st.phase = "dayEnd"; endDay(st); return; }
+    st.deadline = 0; st.resAt = Date.now();
+    if (!inside(st).length) { st.phase = "dayEnd"; st.endWhy = "home"; endDay(st); return; }
     st.phase = "result"; st.nextAt = st.auto ? Date.now() + 3000 : 0;
   }
   function endDay(st) {
@@ -96,9 +99,143 @@
     if (c.k === "A") return `<div class="bk ${s} a"><div class="bi">🏺</div><div class="bv">보물단지 ${c.v}</div></div>`;
     return `<div class="bk ${s} h"><div class="bi">${HAZ[c.h].i}</div><div class="bv">${HAZ[c.h].n}</div></div>`;
   };
+  /* ---------- 놀이 화면: 지붕(남은 박) · 무대(지금 일어나는 일) · 박 속/집 · 마당(연 박) ---------- */
+  const sawingNow = (st) => !!(st.sawUntil && Date.now() < st.sawUntil);
+  const ago = (t) => (t ? Math.max(0, (Date.now() - t) / 1000) : 99);
+  const dl = (base, el) => `animation-delay:${(base - el).toFixed(2)}s`;        // 다시 그려도 움직임이 처음부터 되풀이되지 않게
+  const shownPath = (st) => (sawingNow(st) ? st.path.slice(0, -1) : st.path);
+  function seenOf(path) { const s = {}; for (const c of path) if (c.k === "H") s[c.h] = (s[c.h] || 0) + 1; return s; }
   function dangerBar(st) {
-    return `<div class="danger">${HAZ.map((h, i) => `<span class="dz ${st.seen[i] ? "on" : ""}" title="${h.n}">${h.i}<small>${h.n}</small></span>`).join("")}
-      <span class="muted" style="font-size:1vw;margin-left:.6vw">${Object.keys(st.seen).length ? "불 켜진 재앙이 <b>한 번 더</b> 나오면 날벼락!" : "아직 재앙이 나오지 않았소"}</span></div>`;
+    const seen = seenOf(shownPath(st));
+    return `<div class="danger b2">${HAZ.map((h, i) => `<span class="dz ${seen[i] ? "on" : ""} ${seen[i] >= 2 ? "two" : ""}" title="${h.n}">${h.i}<small>${h.n}</small></span>`).join("")}</div>`;
+  }
+  /* 지붕 위에 남은 박 */
+  function roofSvg(n) {
+    const W = 1000, sp = 900 / Math.max(1, n), r = Math.max(8, Math.min(24, sp * 0.38));
+    let g = "", vine = "M30 74";
+    for (let i = 0; i < n; i++) {
+      const x = 50 + (i + 0.5) * sp, y = 74 - (i % 2) * 9 - r * 0.2;
+      vine += ` Q${(x - sp / 2).toFixed(1)} ${i % 2 ? 50 : 66} ${x.toFixed(1)} ${(y - r * 0.9).toFixed(1)}`;
+      g += `<g><ellipse cx="${x.toFixed(1)}" cy="${(y + r * 0.75).toFixed(1)}" rx="${(r * 0.9).toFixed(1)}" ry="${(r * 0.25).toFixed(1)}" fill="rgba(80,50,10,.18)"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="#EEF3D6" stroke="#B9C88A" stroke-width="2.5"/><ellipse cx="${(x - r * 0.35).toFixed(1)}" cy="${(y - r * 0.35).toFixed(1)}" rx="${(r * 0.3).toFixed(1)}" ry="${(r * 0.18).toFixed(1)}" fill="#fff" opacity=".8"/></g>`;
+    }
+    let thatch = ""; for (let x = 20; x < W; x += 26) thatch += `M${x} ${92 + Math.sin(x) * 3} l-6 30 `;
+    return `<svg class="roof" viewBox="0 0 ${W} 130" preserveAspectRatio="none"><path d="M0 130 L0 100 Q500 66 1000 100 L1000 130Z" fill="#E9C77E"/><path d="${thatch}" stroke="#C9A257" stroke-width="2.5" fill="none" opacity=".7"/><path d="M0 100 Q500 66 1000 100" stroke="#B88A3E" stroke-width="5" fill="none"/>
+      <path d="${vine}" stroke="#7CB86A" stroke-width="3.5" fill="none" opacity=".9"/>${g}${n ? "" : `<text x="500" y="70" text-anchor="middle" font-size="26" font-weight="800" fill="#8A6A2E">지붕에 박이 하나도 남지 않았소</text>`}</svg>`;
+  }
+  /* 큰 박: 기다림 / 톱질 / 열림 */
+  const ZIG = (() => { const p = []; for (let x = 40, k = 0; x <= 260; x += 15, k++) p.push(`${x},${k % 2 ? 140 : 126}`); return p; })();
+  const GBODY = `<ellipse cx="150" cy="150" rx="106" ry="92" fill="#EEF3D6" stroke="#B9C88A" stroke-width="4"/><ellipse cx="110" cy="112" rx="32" ry="18" fill="#fff" opacity=".75" transform="rotate(-28 110 112)"/>`;
+  const GSTEM = `<path d="M150 60 C147 48 152 40 162 34" stroke="#6E8B3D" stroke-width="8" fill="none" stroke-linecap="round"/><path d="M160 38 C182 18 214 24 218 40 C198 54 176 52 160 38Z" fill="#7CC36A"/>`;
+  const GSHADOW = `<ellipse cx="150" cy="248" rx="104" ry="9" fill="rgba(0,0,0,.09)"/>`;
+  const gourdWait = () => `<svg class="gd" viewBox="0 0 300 262">${GSHADOW}<g class="gsway">${GSTEM}${GBODY}</g></svg>`;
+  function gourdSaw(st) {
+    const el = ago(st.revAt);
+    let teeth = "M44 146"; for (let x = 44; x < 236; x += 12) teeth += ` l6 9 l6 -9`;
+    return `<svg class="gd saw" viewBox="0 0 300 262">${GSHADOW}<g class="gwob">${GSTEM}${GBODY}<polyline class="cut" points="${ZIG.join(" ")}" fill="none" stroke="#7A8A4A" stroke-width="4" style="${dl(0, el)}"/></g>
+      <g class="sawg"><path d="${teeth}" fill="#C9D1D9" stroke="#8B95A1" stroke-width="1.5"/><rect x="40" y="124" width="200" height="22" rx="4" fill="#DDE3EA" stroke="#8B95A1" stroke-width="2.5"/><rect x="236" y="114" width="58" height="40" rx="12" fill="#9C6B3E" stroke="#6F4A26" stroke-width="2.5"/></g>
+      <g class="dust">${[[70, 160], [110, 170], [200, 166], [236, 158], [160, 176]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${4 + (i % 3)}" fill="#E9D9A6" style="animation-delay:${(i * 0.17).toFixed(2)}s"/>`).join("")}</g></svg>`;
+  }
+  function gourdOpen(st, c) {
+    const el = ago(st.openAt);
+    const top = `0,0 300,0 300,133 ${ZIG.slice().reverse().join(" ")} 0,133`, bot = `0,133 ${ZIG.join(" ")} 300,133 300,262 0,262`;
+    const kind = c.k === "T" ? "t" : c.k === "A" ? "a" : st.last && st.last.bust ? "x" : "h";
+    const icon = c.k === "T" ? "💰" : c.k === "A" ? "🏺" : HAZ[c.h].i;
+    return `<svg class="gd open k-${kind}" viewBox="0 0 300 262"><defs><clipPath id="bkTop"><polygon points="${top}"/></clipPath><clipPath id="bkBot"><polygon points="${bot}"/></clipPath>
+        <radialGradient id="bkGlow"><stop offset="0" stop-color="var(--glow)" stop-opacity=".9"/><stop offset="1" stop-color="var(--glow)" stop-opacity="0"/></radialGradient></defs>
+      ${GSHADOW}<circle class="glow" cx="150" cy="122" r="100" fill="url(#bkGlow)" style="${dl(0.15, el)}"/>
+      <g clip-path="url(#bkBot)">${GBODY}</g><ellipse cx="150" cy="134" rx="96" ry="13" fill="#FFFBEA" stroke="#D8DDB5" stroke-width="2"/>
+      <text class="gc" x="150" y="104" text-anchor="middle" dominant-baseline="central" font-size="96" style="${dl(0.2, el)}">${icon}</text>
+      <g class="cap" style="${dl(0, el)}"><g clip-path="url(#bkTop)">${GSTEM}${GBODY}</g></g></svg>`;
+  }
+  function caption(st, c) {
+    const L = st.last;
+    if (L.bust) return `<div class="gcap bad"><b>${HAZ[c.h].i} 또 ${HAZ[c.h].n}! 날벼락!</b><span>${HAZ[c.h].t}</span></div>`;
+    if (c.k === "T") return `<div class="gcap gold"><b>💰 엽전 ${c.v}냥</b><span>박 속 ${L.n}명이 <b>${L.each}냥씩</b> 나눔${L.lost ? ` · 남은 ${L.lost}냥은 놀부 차지` : ""}</span></div>`;
+    if (c.k === "A") return `<div class="gcap art"><b>🏺 보물단지 ${c.v}냥</b><span>다음에 <b>혼자</b> 집에 가는 사람이 차지</span></div>`;
+    return `<div class="gcap warn"><b>${HAZ[c.h].i} ${HAZ[c.h].n}${APP.josa(HAZ[c.h].n, "이", "가")} 나타났소</b><span>처음이라 피해 없음 · <b>한 번 더 나오면 날벼락!</b></span></div>`;
+  }
+  function stepper(st, sawing) {
+    if (st.phase === "dayEnd") return `<div class="bstep"><div class="bs on end">🌙 ${st.day}일째 박타기 끝</div></div>`;
+    const cur = st.phase === "decide" && !sawing ? 2 : st.phase === "result" ? 3 : 1;
+    const S = [["🪚", "박 타기", "선생님이 톱질"], ["🤫", "더 탈까? 집에 갈까?", "박 속 사람만 폰으로"], ["🏠", "누가 집에 갔나", "모두 공개"]];
+    return `<div class="bstep">${S.map((x, i) => `<div class="bs ${i + 1 === cur ? "on" : ""}"><b>${i + 1}</b>${x[0]} ${x[1]}<small>${x[2]}</small></div>`).join('<span class="bsa">▸</span>')}</div>`;
+  }
+  /* 박 속 / 집 두 구역: 누가 어디 있는지 한눈에 */
+  function zones(st, sawing) {
+    const all = named(st).map(([, p]) => p);
+    let ins, bag;
+    if (sawing) { ins = all.filter((p) => st.sawIns.includes(p.name)); bag = st.sawBag; }
+    else { ins = all.filter((p) => p.inside); bag = ins.length ? ins[0].bag : 0; }
+    const insSet = new Set(ins.map((p) => p.name));
+    const bust = !sawing && st.endWhy === "bust";
+    const victims = bust ? all.filter((p) => p.busted) : [];
+    const home = all.filter((p) => !insSet.has(p.name) && !(bust && p.busted));
+    const el = ago(st.resAt);
+    const justWent = st.phase === "result" || (st.phase === "dayEnd" && st.endWhy === "home") ? new Set((st.result ? st.result.go : []).map((g) => g.n)) : new Set();
+    const decide = st.phase === "decide" && !sawing;
+    const inChips = bust ? victims.map((p) => `<span class="chip zb">⚡ ${esc(p.name)}</span>`).join("")
+      : ins.map((p) => `<span class="chip ${decide && p.choice ? "ok" : ""}">${decide ? (p.choice ? "✔ " : "… ") : ""}${esc(p.name)}</span>`).join("");
+    const homeChips = home.map((p) => { const g = st.dayGot && st.dayGot[p.name]; const nw = justWent.has(p.name);
+      return `<span class="chip ${nw ? "arrive" : ""}" ${nw ? `style="${dl(0.1, el)}"` : ""}>${esc(p.name)}${g != null ? ` <small>+${g}</small>` : p.busted ? ` <small class="lost">⚡</small>` : ""}</span>`; }).join("");
+    const inHead = bust ? `⚡ 날벼락 맞은 사람 ${victims.length}명 <small>오늘 주머니를 모두 잃음</small>`
+      : `🎃 박 속 ${ins.length}명 <small>${ins.length ? `한 사람 주머니 <b>${bag}냥</b> · 날벼락이면 모두 잃음` : "아무도 없음"}</small>`;
+    return `<div class="bzones"><div class="bz in ${bust ? "bustz" : ""}"><div class="bzh">${inHead}</div><div class="chips">${inChips || '<span class="muted">—</span>'}</div></div>
+      <div class="bz home"><div class="bzh">🏠 오늘 집에 간 사람 ${home.length}명 <small>곳간에 넣어 안전</small></div><div class="chips">${homeChips || '<span class="muted">아직 아무도 안 갔소</span>'}</div></div></div>`;
+  }
+  function playScreen(st) {
+    const sawing = sawingNow(st), total = named(st).length, L = st.last;
+    const deckN = st.deck.length;
+    const seen = seenOf(shownPath(st));
+    const risk = Object.values(seen).filter((k) => k === 1).length;   // 불 켜진 재앙의 짝 = 날벼락 박
+    let left = "", right = "", btn = "";
+    if (sawing) {
+      left = `<div data-k="saw${st.day}-${st.path.length}" data-sfx="saw">${gourdSaw(st)}</div>`;
+      right = `<div class="bq"><div class="bqh">🪚 슬근슬근 톱질하세~</div><p>${st.sawIns.length}명이 들어앉은 박을 켜는 중…<br>금은보화일까, 날벼락일까?</p></div>`;
+    } else if (st.phase === "dayStart") {
+      left = gourdWait();
+      right = `<div class="bq"><div class="bqh">🌅 ${st.day}일째 아침</div><p>놀부네 지붕에 박이 주렁주렁 열렸소.<br><b>${total}명 모두 박 속</b>에서 시작하오.</p>
+        ${st.artsLeft.length ? `<p class="sm">박 더미 속에 🏺 보물단지 <b>${st.artsLeft.length}개</b> (혼자 집에 가는 사람만 차지)</p>` : ""}</div>`;
+      btn = `<button class="hbtn big red" data-act="reveal">🪚 첫 박 타기</button>`;
+    } else if (st.phase === "decide") {
+      const ins = inside(st), done = ins.filter(([, p]) => p.choice).length;
+      left = `<div data-k="b${st.day}-${st.path.length}" ${L.card.k === "T" ? 'data-sfx="coin"' : L.card.k === "A" ? 'data-sfx="jar"' : 'data-sfx="hazard"'}>${gourdOpen(st, L.card)}${caption(st, L.card)}</div>`;
+      right = `<div class="bq ask"><div class="bqh">🤫 더 탈까, 집에 갈까?</div><p>박 속 <b>${ins.length}명</b>만 폰으로 몰래 고르시오</p>
+        <div class="timer" data-deadline="${st.deadline}">${APP.fmtTime(st.deadline - Date.now())}</div>
+        <div class="bqd"><b>${done}</b>/${ins.length}명 결정 <span class="muted">· 안 누르면 계속 타는 것으로 침</span></div></div>`;
+      btn = `<button class="hbtn ghost" data-act="resolve">지금 공개</button>`;
+    } else if (st.phase === "result") {
+      const R2 = st.result, el = ago(st.resAt);
+      left = gourdWait();
+      right = `<div class="bq" data-k="r${st.day}-${st.path.length}" data-sfx="${R2.go.length ? "coin" : "pop"}">${R2.go.length
+          ? `<div class="bqh">🏠 ${R2.go.length}명이 집에 갔소!</div><p>${R2.go.map((g) => `<b>${esc(g.n)}</b> +${g.v}냥`).join(" · ")}</p>${R2.art ? `<p class="artline" style="${dl(0.4, el)}">🏺 혼자 집에 가서 보물단지 ${R2.art}냥까지 챙겼소!</p>` : ""}`
+          : `<div class="bqh">😤 아무도 집에 가지 않았소!</div><p>${R2.stay}명 모두 박 속에 남았소.</p>`}
+        <p class="nextline">박 속 <b>${R2.stay}명</b>이 다음 박을 기다리오</p></div>`;
+      btn = `<label class="muted" style="font-size:1vw;margin-right:.8vw"><input type="checkbox" data-act="auto" ${st.auto ? "checked" : ""}> 3초 뒤 자동으로 다음 박</label><button class="hbtn big red" data-act="reveal">🪚 다음 박 타기</button>`;
+    } else if (st.phase === "dayEnd") {
+      if (st.endWhy === "bust") {
+        left = `<div data-k="b${st.day}-${st.path.length}" data-sfx="bust" data-fx="shake">${gourdOpen(st, L.card)}${caption(st, L.card)}</div>`;
+        right = `<div class="bq bustq"><div class="bqh">⚡ 날벼락이 떨어졌소!</div><p>박 속에 남아 있던 <b>${L.victims.length}명</b>이<br>오늘 주머니 <b>${fmt(L.lostBag)}</b>을 모두 잃었소.</p><p class="sm">집에 간 사람의 곳간은 안전하오.</p></div>`;
+      } else if (st.endWhy === "empty") {
+        left = `<div data-k="b${st.day}-${st.path.length}" ${L.card.k === "T" ? 'data-sfx="coin"' : 'data-sfx="jar"'}>${gourdOpen(st, L.card)}${caption(st, L.card)}</div>`;
+        right = `<div class="bq"><div class="bqh">🎉 지붕의 박을 다 탔소!</div><p>끝까지 버틴 사람들이 주머니를 들고<br>무사히 집에 돌아갔소.</p></div>`;
+      } else {
+        left = gourdWait();
+        right = `<div class="bq" data-k="r${st.day}-${st.path.length}" data-sfx="coin"><div class="bqh">🏠 모두 집에 갔소</div><p>${(st.result ? st.result.go : []).map((g) => `<b>${esc(g.n)}</b> +${g.v}냥`).join(" · ")}</p><p class="sm">박 속이 텅 비어 오늘 박타기는 여기까지.</p></div>`;
+      }
+      btn = st.day >= st.days ? `<button class="hbtn big red" data-act="end">🏆 최종 결과</button>` : `<button class="hbtn big red" data-act="next">🌅 ${st.day + 1}일째로</button>`;
+    }
+    const path = shownPath(st);
+    return `<div class="hhead"><div><span class="phase">${st.day}/${st.days}일째</span> <span class="htitle serif" style="margin-left:1vw">놀부의 박타기</span></div>${stepper(st, sawing)}</div>
+      <div class="hrow" style="margin-top:.6vw"><div style="flex:3;min-width:0">
+        <div class="card bplay">
+          <div class="rooftop"><div class="rt">🏚 놀부네 지붕 · 남은 박 <b>${deckN}</b>개${!sawing && st.endWhy === "bust" ? ` · <b class="red">⚡ 날벼락!</b>` : risk ? ` · 그중 <b class="red">날벼락 박 ${risk}개</b>` : ` · 아직 날벼락 걱정 없음`}</div>${dangerBar(st)}</div>
+          ${roofSvg(deckN)}
+          <div class="bstage"><div class="bgd">${left}</div>${right}</div>
+        </div>
+        ${zones(st, sawing)}
+        <div class="yard"><span class="yl">마당에 연 박</span>${path.map((c, i) => `<div class="pk" data-k="p${st.day}-${i}">${cardHtml(c)}</div>`).join("") || '<span class="muted">아직 없음</span>'}${st.onPath.length && !sawing ? `<span class="yl" style="margin-left:.6vw">🏺 바닥에 보물단지 ${st.onPath.length}개</span>` : ""}</div>
+      </div><div style="flex:1;min-width:0">${board(st)}</div></div>
+      <div class="actrow" style="text-align:right;margin-top:.8vw">${btn}</div>`;
   }
   function board(st, n) {
     const rows = ranking(st).slice(0, n || 8);
@@ -112,7 +249,7 @@
       h = `<div class="hhead"><div><div class="htitle serif">놀부의 박타기</div><div class="hsub"><span class="srctag">〈흥부전〉</span> 슬근슬근 톱질하세 — 금은보화일까, 날벼락일까?</div></div>
         <div style="text-align:right;line-height:2.4"><span class="muted">날 수 </span>${[3, 5].map((n) => `<button class="hbtn ${st.days === n ? "red" : "ghost"}" data-act="days" data-n="${n}">${n}일</button>`).join(" ")}
           &nbsp;<span class="muted">고민 시간 </span>${[7, 10, 15].map((n) => `<button class="hbtn ${st.decSec === n ? "red" : "ghost"}" data-act="sec" data-n="${n}">${n}초</button>`).join(" ")}
-          <div class="hint">예상 진행 약 ${st.days === 3 ? 9 : 14}분 (규칙 설명 제외)</div></div></div>
+          <div class="hint">예상 진행 약 ${st.days === 3 ? 10 : 16}분 (규칙 설명 제외)</div></div></div>
         <div class="hrow"><div class="card" style="text-align:center"><div class="qr">${APP.qrSvg(api.url)}</div><div class="muted" style="margin-top:.6vw">한 사람에 폰 하나 — QR을 찍고<br><b>자기 이름</b>을 적어 들어오세요</div><div class="code">${esc(api.code)}</div></div>
         <div style="flex:1"><div class="card"><h3>박 타러 온 사람 ${named(st).length}명</h3><div class="chips">${ps.map(([t, p]) => APP.nameChip(t, p.needName ? "" : p.name, api.online(t), true)).join("") || '<span class="muted">아직 아무도 없어요</span>'}</div>
           <div class="hint" style="margin-top:.5vw">이름 옆 ✎ = 이름 다시 쓰게 하기 · ✕ = 내보내기 · 늦게 온 사람은 다음 날부터 함께해요</div></div>
@@ -130,48 +267,13 @@
         <div class="card" style="margin-top:1vw"><h3>이야기해 봅시다</h3><p>① 언제 집에 갔나요? 그때 무엇을 보고 결정했나요? 다른 사람이 남아 있는 것이 내 결정에 영향을 주었나요?<br>② 놀부는 왜 박을 끝까지 탔을까요? 놀부의 욕심과 오늘 내 선택은 무엇이 같고 무엇이 다른가요?<br>③ 흥부의 박과 놀부의 박은 왜 달랐을까요? 이야기는 '운'이 아니라 무엇이 결과를 갈랐다고 말하나요?</p></div>
         <div class="actrow" style="text-align:right;margin-top:1vw"><button class="hbtn big red" data-act="again">🔁 한 판 더</button></div>`;
     } else {
-      const ins = inside(st).length, total = named(st).length, L = st.last;
-      let main = "", btn = "";
-      if (st.phase === "dayStart") {
-        main = `<div class="big-msg">🎃 ${st.day}일째 아침 — 놀부네 지붕에 박이 주렁주렁 열렸소</div><p style="font-size:1.5vw;margin-top:.6vw">${total}명 모두 박 속으로! 첫 박을 타 봅시다. 슬근슬근 톱질하세~</p>
-          ${st.artsLeft.length ? `<p style="font-size:1.3vw">이번 박 더미에는 🏺 보물단지 <b>${st.artsLeft.length}개</b>가 숨어 있소 (혼자 집에 가는 사람만 차지)</p>` : ""}`;
-        btn = `<button class="hbtn big red" data-act="reveal">🪚 첫 박 타기</button>`;
-      } else if (L) {
-        const c = L.card;
-        let msg = "";
-        if (L.bust) msg = `<div class="big-msg" style="color:var(--red)">${HAZ[c.h].i} 또 ${HAZ[c.h].n}! 날벼락이 떨어졌소!</div><p style="font-size:1.4vw">${HAZ[c.h].t}.<br>박 속에 남아 있던 <b>${L.victims.length}명</b>이 그날 주머니(${fmt(L.lostBag)})를 모두 잃었소.</p>`;
-        else if (c.k === "T") msg = `<div class="big-msg">💰 엽전 ${c.v}냥이 쏟아졌소!</div><p style="font-size:1.4vw">박 속 ${L.n}명이 <b>${L.each}냥씩</b> 나눠 가졌소${L.lost ? ` <span class="muted">(나누고 남은 ${L.lost}냥은 놀부 차지)</span>` : ""}</p>`;
-        else if (c.k === "A") msg = `<div class="big-msg">🏺 보물단지 ${c.v}냥!</div><p style="font-size:1.4vw">바로 다음에 <b>혼자서</b> 집에 가는 사람이 차지하오. 둘 이상 함께 가면 아무도 못 가져가오.</p>`;
-        else msg = `<div class="big-msg">${HAZ[c.h].i} ${HAZ[c.h].n}이(가) 나타났소!</div><p style="font-size:1.4vw">${HAZ[c.h].t}. 다행히 처음이라 피해는 없소… <b style="color:var(--red)">한 번 더 나오면 날벼락!</b></p>`;
-        const bs = L.bust ? 'data-sfx="bust" data-fx="shake"' : c.k === "T" ? 'data-sfx="coin"' : c.k === "A" ? 'data-sfx="jar"' : 'data-sfx="hazard"';
-        main = `<div class="hrow" style="align-items:center"><div class="bigcard" data-k="b${st.day}-${st.path.length}" ${bs}>${cardHtml(c, true)}</div><div style="flex:1;text-align:center">${msg}</div></div>`;
-        if (st.phase === "decide") {
-          const done = inside(st).filter(([, p]) => p.choice).length;
-          main += `<div class="decbox"><div style="font-size:1.7vw;font-weight:900">🤫 박 속 ${ins}명: 폰으로 <span style="color:var(--green)">🪚 더 탄다</span> / <span style="color:var(--blue)">🏠 집에 간다</span></div>
-            <div class="timer" data-deadline="${st.deadline}">${APP.fmtTime(st.deadline - Date.now())}</div><div class="muted">${done}/${ins}명 결정 · 안 누르면 계속 타는 것으로 칩니다</div></div>`;
-          btn = `<button class="hbtn ghost" data-act="resolve">지금 공개</button>`;
-        } else if (st.phase === "result") {
-          const R2 = st.result;
-          main += `<div class="decbox" data-k="r${st.day}-${st.path.length}" data-sfx="${R2.go.length ? "coin" : "pop"}">${R2.go.length ? `<div style="font-size:1.6vw;font-weight:900">🏠 집에 간 사람 ${R2.go.length}명</div><div class="chips" style="justify-content:center;margin:.5vw 0">${R2.go.map((g) => `<span class="chip done">${esc(g.n)} +${g.v}냥</span>`).join("")}</div>${R2.art ? `<div style="font-size:1.4vw">🏺 혼자 집에 가서 보물단지 ${R2.art}냥까지 챙겼소!</div>` : ""}`
-            : `<div style="font-size:1.6vw;font-weight:900">아무도 집에 가지 않았소!</div>`}<div style="font-size:1.4vw;margin-top:.3vw">박 속에 남은 사람: <b>${R2.stay}명</b></div></div>`;
-          btn = `<label class="muted" style="font-size:1vw;margin-right:.8vw"><input type="checkbox" data-act="auto" ${st.auto ? "checked" : ""}> 3초 뒤 자동으로 다음 박</label><button class="hbtn big red" data-act="reveal">🪚 다음 박 타기</button>`;
-        } else if (st.phase === "dayEnd") {
-          if (!L.bust) main += `<div class="decbox"><div style="font-size:1.6vw;font-weight:900">🏠 모두 집에 갔소. ${st.day}일째 박타기 끝!</div></div>`;
-          btn = st.day >= st.days ? `<button class="hbtn big red" data-act="end">🏆 최종 결과</button>` : `<button class="hbtn big red" data-act="next">🌅 ${st.day + 1}일째로</button>`;
-        }
-      }
-      h = `<div class="hhead"><div><span class="phase">${st.day}/${st.days}일째</span> <span class="htitle serif" style="margin-left:1vw">놀부의 박타기</span></div>
-          <div style="font-size:1.4vw">박 속에 남은 사람 <b style="color:var(--red)">${ins}</b>/${total}명</div></div>
-        ${dangerBar(st)}
-        <div class="hrow" style="margin-top:.8vw"><div style="flex:3"><div class="card" style="text-align:center">${main}</div>
-          <div class="pathrow">${st.path.map((c, i) => `<div class="pk" data-k="p${st.day}-${i}">${cardHtml(c)}</div>`).join("")}${st.onPath.length ? `<span class="muted" style="align-self:center;margin-left:.6vw">바닥에 🏺 ${st.onPath.length}개</span>` : ""}</div></div>
-          <div style="flex:1">${board(st)}</div></div>
-        <div class="actrow" style="text-align:right;margin-top:1vw">${btn}</div>`;
+      h = playScreen(st);
     }
     return h + `<div class="topbar"><button class="hbtn ghost" data-act="new">새 게임</button></div>`;
   }
 
   function tick(st) {
+    if (st.sawUntil) { if (Date.now() >= st.sawUntil) { st.sawUntil = 0; return true; } return false; }   // 톱질이 끝나면 박이 열림
     if (st.phase === "decide") {
       const ins = inside(st);
       if ((st.deadline && Date.now() > st.deadline) || (ins.length && ins.every(([, p]) => p.choice))) { resolve(st); return true; }
@@ -189,8 +291,8 @@
       return false;
     }
     if (act === "auto") { st.auto = !st.auto; if (st.auto && st.phase === "result") st.nextAt = Date.now() + 3000; return; }
-    if (act === "reveal" && (st.phase === "dayStart" || st.phase === "result")) { reveal(st); return; }
-    if (act === "resolve" && st.phase === "decide") { resolve(st); return; }
+    if (act === "reveal" && (st.phase === "dayStart" || st.phase === "result") && !st.sawUntil) { reveal(st); return; }
+    if (act === "resolve" && st.phase === "decide" && !st.sawUntil) { resolve(st); return; }
     if (act === "next" && st.phase === "dayEnd" && st.day < st.days) { newDay(st); return; }
     if (act === "end" && st.phase === "dayEnd" && st.day >= st.days) { st.phase = "end"; return; }
     if (act === "again" && st.phase === "end") { startGame(st); return; }
@@ -211,6 +313,7 @@
   function view(st, tok) {
     const b = APP.viewBase(st, tok); if (b) return b;
     const p = st.players[tok]; if (!p) return { s: "wait" };
+    if (sawingNow(st)) return { s: st.phase, saw: st.path.length, day: st.day, days: st.days, seen: [], nIn: st.sawIns.length, wasIn: st.sawIns.includes(p.name) };
     const v = { s: st.phase, day: st.day, days: st.days, bank: p.bank || 0, bag: p.bag || 0, inside: !!p.inside, choice: p.choice || null, busted: !!p.busted, arts: p.arts || 0,
       seen: Object.keys(st.seen).map(Number), nIn: inside(st).length, deadline: st.deadline };
     if (st.last) { const c = st.last.card; v.card = c.k === "T" ? `💰 ${c.v}냥` : c.k === "A" ? `🏺 보물단지` : `${HAZ[c.h].i} ${HAZ[c.h].n}`; v.each = st.last.each; v.bust = !!st.last.bust; }
@@ -227,6 +330,7 @@
     if (v.s === "end" && !v.rank) return `<div class="ph"><div class="wait">게임이 끝났어요. 화면을 보세요.</div></div>`;
     if (v.s === "end") return `<div class="ph">${top}<div class="pcard role"><div class="muted">최종 순위</div><div class="rn">${v.rank}위 <small>/ ${v.of}명</small></div><p>곳간 ${v.bank}냥</p></div><p class="muted" style="text-align:center">화면을 보며 이야기해 보세요.</p></div>`;
     const head = `<div class="muted" style="text-align:center">🎃 ${v.day}/${v.days}일째 · 박 속 ${v.nIn}명</div>`;
+    if (v.saw) return `<div class="ph">${head}<div class="pcard" style="text-align:center;padding:26px 12px"><div style="font-size:54px" class="sawph">🪚</div><h2 style="margin:6px 0">슬근슬근 톱질 중…</h2><p class="muted" style="margin:0">${v.wasIn ? "내가 들어앉은 박이에요. TV를 보세요!" : "TV를 보세요!"}</p></div></div>`;
     const danger = v.seen.length ? `<div class="pcard" style="text-align:center;background:var(--badtint)"><b>이미 나온 재앙</b><div style="font-size:28px;margin:4px 0">${v.seen.map((h) => HAZ[h].i).join(" ")}</div><span class="muted">이 중 하나가 또 나오면 주머니를 잃어요</span></div>` : "";
     if (v.s === "decide" && v.inside) {
       return `<div class="ph">${head}${top}${v.card ? `<div style="text-align:center;font-size:18px;margin:6px 0">방금 나온 박: <b>${esc(v.card)}</b>${v.each != null ? ` (+${v.each}냥씩)` : ""}</div>` : ""}${danger}

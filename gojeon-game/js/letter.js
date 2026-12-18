@@ -103,11 +103,11 @@
     } else {
       const T = TEAM[st.turn];
       const head = `<div class="hhead"><div><span class="phase">${st.round}번째 판</span> <span class="htitle serif" style="margin-left:1vw">운영의 비밀 편지</span></div>
-        <div style="font-size:1.5vw;display:flex;gap:.6vw;align-items:center"><span class="scorepill" style="color:${TEAM[0].c};border-color:${TEAM[0].c}">${TEAM[0].i} 남은 편지 <b>${st.left[0]}</b></span><span class="scorepill" style="color:${TEAM[1].c};border-color:${TEAM[1].c}">${TEAM[1].i} 남은 편지 <b>${st.left[1]}</b></span>
+        <div style="font-size:1.5vw;display:flex;gap:.6vw;align-items:center">${APP.stepper(["✍️ 출제자 힌트", "🗣️ 의논해서 열기", "🏁 판 끝"], { clue: 0, guess: 1, end: 2 }[st.phase])}<span class="scorepill" style="color:${TEAM[0].c};border-color:${TEAM[0].c}">${TEAM[0].i} 남은 편지 <b>${st.left[0]}</b></span><span class="scorepill" style="color:${TEAM[1].c};border-color:${TEAM[1].c}">${TEAM[1].i} 남은 편지 <b>${st.left[1]}</b></span>
         <span class="muted" style="font-size:1.1vw">승 ${st.score[0]} : ${st.score[1]}</span></div></div>`;
       let bar = "", btn = "";
       if (st.phase === "clue") {
-        bar = `<div class="lbar" style="border-color:${T.c}"><div style="font-size:1.9vw;font-weight:900;color:${T.c}">${T.i} ${T.n} 차례 — 출제자 <u>${esc(nm(st, st.spy[st.turn]))}</u>이(가) 힌트를 생각하는 중…</div>
+        bar = `<div class="lbar" style="border-color:${T.c}"><div style="font-size:1.9vw;font-weight:900;color:${T.c}">${T.i} ${T.n} 차례 — 출제자 <u>${esc(nm(st, st.spy[st.turn]))}</u>${APP.josa(nm(st, st.spy[st.turn]), "이", "가")} 힌트를 생각하는 중…</div>
           <div class="muted" style="font-size:1.1vw">출제자는 말하지 말고 폰에 힌트를 적습니다. 팀원들은 기다리세요.</div></div>`;
         btn = `${APP.timerBtn(st)} <details class="tclue"><summary class="muted">출제자 폰이 안 될 때</summary><input id="tcw" placeholder="힌트 낱말" maxlength="10"> <select id="tcn">${[1, 2, 3, 4, 5].map((n) => `<option>${n}</option>`).join("")}</select>
           <button class="hbtn ghost" data-act="tclue" data-inputs="tcw,tcn">선생님이 대신 입력</button> <button class="hbtn ghost" data-act="spyNext">출제자 바꾸기</button>${st.tErr ? `<div style="color:var(--red)">${esc(st.tErr)}</div>` : ""}</details>`;
@@ -119,7 +119,7 @@
       } else if (st.phase === "end") {
         const W = TEAM[st.winner];
         bar = `<div class="lbar pop" style="border-color:${W.c};background:${W.bg}"><div class="big-msg" style="color:${W.c}">${W.i} ${W.n} 승리!</div>
-          <div style="font-size:1.4vw">${st.reason === "assassin" ? `${TEAM[1 - st.winner].n}이(가) 👁️ 안평대군의 눈을 열어 버렸소… 비밀이 들통났소!` : `우리 편 편지를 모두 찾아 전했소!`}</div></div>`;
+          <div style="font-size:1.4vw">${st.reason === "assassin" ? `${TEAM[1 - st.winner].n}${APP.josa(TEAM[1 - st.winner].n, "이", "가")} 👁️ 안평대군의 눈을 열어 버렸소… 비밀이 들통났소!` : `우리 편 편지를 모두 찾아 전했소!`}</div></div>`;
         btn = `<button class="hbtn big red" data-act="nextRound">📨 다음 판 (선공·출제자 바뀜)</button>`;
       }
       const side = `<div style="flex:1;display:flex;flex-direction:column;gap:.8vw">${teamBox(st, 0, api)}${teamBox(st, 1, api)}
@@ -211,7 +211,7 @@
     const head = `<div class="pcard" style="border-color:${T.c};text-align:center"><b style="color:${T.c};font-size:19px">${T.i} 나는 ${T.n}${v.isSpy ? " · 🖋️ 출제자" : ""}</b><div class="muted">${v.round}번째 판 · 남은 편지 ${TEAM[0].i}${v.left[0]} : ${TEAM[1].i}${v.left[1]}</div></div>`;
     if (v.s === "end") {
       const win = v.winner === v.team;
-      return `<div class="ph">${head}<div class="pcard role"><div class="rn">${win ? "🎉 승리!" : "😢 패배"}</div><p>${v.reason === "assassin" ? "안평대군의 눈이 열렸어요." : `${TEAM[v.winner].n}이(가) 편지를 모두 찾았어요.`}</p></div><p class="muted">정답 판</p>${grid(v, "see")}</div>`;
+      return `<div class="ph">${head}<div class="pcard role"><div class="rn">${win ? "🎉 승리!" : "😢 패배"}</div><p>${v.reason === "assassin" ? "안평대군의 눈이 열렸어요." : `${TEAM[v.winner].n}${APP.josa(TEAM[v.winner].n, "이", "가")} 편지를 모두 찾았어요.`}</p></div><p class="muted">정답 판</p>${grid(v, "see")}</div>`;
     }
     if (v.isSpy) {
       const legend = `<div class="muted" style="font-size:13px;margin:4px 0">${TEAM[0].i} 운영 편 · ${TEAM[1].i} 김진사 편 · 📜 빈 종이 · <b>👁️ 안평대군(절대 피하기!)</b> · 줄 그은 칸 = 이미 열림</div>`;
@@ -229,7 +229,7 @@
     let body;
     if (v.s === "guess" && my) body = `<div class="pcard" style="text-align:center;background:${T.bg}">우리 힌트 <div style="font-size:30px;font-weight:900;color:${T.c}">${esc(v.clue.w)} ${v.clue.n}</div><span class="muted">남은 기회 ${v.gl}번 · 낱말을 눌러 표를 던지세요 (다시 누르면 취소)</span></div>${grid(v, "vote")}`;
     else if (v.s === "guess") body = `<div class="pcard" style="text-align:center">상대 편 힌트: <b>${esc(v.clue.w)} ${v.clue.n}</b><br><span class="muted">상대 편이 고르는 중이에요</span></div>${grid(v, "see")}`;
-    else body = `<div class="wait" style="font-size:16px">${my ? `우리 출제자 <b>${esc(v.spyName)}</b>이(가) 힌트를 생각 중…` : "상대 편 출제자가 힌트를 생각 중…"}</div>${grid(v, "see")}`;
+    else body = `<div class="wait" style="font-size:16px">${my ? `우리 출제자 <b>${esc(v.spyName)}</b>${APP.josa(v.spyName, "이", "가")} 힌트를 생각 중…` : "상대 편 출제자가 힌트를 생각 중…"}</div>${grid(v, "see")}`;
     return `<div class="ph">${head}${body}</div>`;
   }
 

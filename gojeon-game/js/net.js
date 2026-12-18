@@ -10,7 +10,9 @@
       return { host, port: Number(port), path: "/", secure: false, debug: 0, config: { iceServers: [] } };
     }
     // 기본: PeerJS 공개 연결 서버 + 길 찾기(STUN) 서버 여러 곳 — 학교 와이파이·데이터처럼 서로 다른 망끼리도 잘 잇게
-    const ice = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }];
+    // PeerJS 기본값에 들어 있던 중계(TURN) 서버를 꼭 함께 넣음 — LTE·5G 데이터처럼 직접 길이 안 뚫리는 폰은 이 중계로만 이어짐
+    const ice = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" },
+      { urls: ["turn:eu-0.turn.peerjs.com:3478", "turn:us-0.turn.peerjs.com:3478", "turn:eu-0.turn.peerjs.com:3478?transport=tcp", "turn:us-0.turn.peerjs.com:3478?transport=tcp"], username: "peerjs", credential: "peerjsp" }];
     if (window.GOJEON_TURN) ice.push(...[].concat(window.GOJEON_TURN));     // js/turn.js에 중계(TURN) 서버를 적으면 함께 씀
     return { debug: 0, config: { iceServers: ice } };
   }
@@ -37,6 +39,8 @@
         // 25초 안에 열리지 않거나, 열리고 20초 안에 인사(hello)가 없는 연결은 닫음 → 반쯤 열린 연결이 쌓여 브라우저 한계(약 500개)에 닿는 일을 막음
         conn._at = Date.now();
         setTimeout(() => { if (!conn.open || !conn._token) { try { conn.close(); } catch (e) {} } }, 25000);
+        // 길 찾기(ICE)가 실패한 연결 = 학교 와이파이 등이 폰↔선생님 PC 직접 연결을 막은 것 → 선생님 화면에 건수로 알림
+        conn.on("iceStateChanged", (s) => { if (s === "failed" && !conn._iceFail) { conn._iceFail = true; this.iceFail = (this.iceFail || 0) + 1; this.h.left && this.h.left(); } });
         conn.on("data", (d) => {
           if (!d || typeof d !== "object") return;
           conn._seen = Date.now();
@@ -85,7 +89,7 @@
       this.token = localStorage.getItem(key) || randToken();
       localStorage.setItem(key, this.token);
       this.name = localStorage.getItem("gojeon_name_" + code) || "";
-      this.timer = null; this.tries = 0;
+      this.timer = null; this.tries = 0; this.unav = 0;
     }
     setName(n) { this.name = n; localStorage.setItem("gojeon_name_" + this.code, n); }
     start() {
@@ -98,11 +102,15 @@
     newPeer() {
       try { if (this.peer) this.peer.destroy(); } catch (e) {}
       const peer = new Peer(undefined, peerOptions()); this.peer = peer; this.peerAt = Date.now();
-      peer.on("open", () => this.connect());
+      peer.on("open", () => { this.unav = 0; this.connect(); });
       peer.on("disconnected", () => { setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (e) {} }, 1500); });
       peer.on("error", (e) => {
         this.h.status && this.h.status(e.type === "peer-unavailable" ? "no-host" : "error");
-        if (e.type === "peer-unavailable") { this.connAt = 0; }        // 선생님 화면이 아직 없음 → 다음 점검 때 바로 다시 시도
+        if (e.type === "peer-unavailable") {
+          this.connAt = 0;                                            // 선생님 화면을 못 찾음 → 다음 점검 때 바로 다시 시도
+          // 두 번 거듭되면 연결 서버와의 연결 자체를 새로 엶 — 같은 연결로만 되풀이하면 새로 고침 전까지 계속 못 찾는 일이 있음
+          if (++this.unav >= 2 && peer === this.peer) { this.unav = 0; setTimeout(() => { if (peer === this.peer && !(this.conn && this.conn.open)) this.newPeer(); }, 300 + Math.random() * 1500); }
+        }
       });
     }
     watch(now) {
@@ -114,6 +122,13 @@
         return;
       }
       if (this.conn && this.conn.open) return;
+      // 답(신호)은 받았는데 20초가 지나도 직접 길이 안 열림 → 연결 서버 혼잡이 아니라 망이 막은 것
+      const pc = this.conn && this.conn.peerConnection;
+      if (pc && pc.remoteDescription && !this.conn._blk && Date.now() - this.connAt > 20000 && !["connected", "completed"].includes(pc.iceConnectionState)) {
+        this.conn._blk = true; this.iceFail = (this.iceFail || 0) + 1;
+        this.h.status && this.h.status(this.iceFail >= 2 ? "blocked" : "retry", this.tries);
+        return this.connect();
+      }
       // 진행 중인 연결은 넉넉히 기다림(25초, 실패가 거듭되면 최대 45초) — 6초 만에 끊고 다시 시도하면 혼잡할 때 영영 못 붙음
       // 한 번 연결됐다가 끊긴 폰(선생님 화면 새로 고침 등)은 8초부터, 처음 들어오는 폰은 25초부터
       const wait = Math.min(45000, (this.everOpen ? 8000 : 25000) + this.tries * 5000) + (this.jit || 0);
@@ -125,8 +140,13 @@
       try { if (this.conn) this.conn.close(); } catch (e) {}
       const conn = this.peer.connect(PREFIX + this.code, { reliable: true });
       this.conn = conn; this.connAt = Date.now(); this.tries++; this.jit = Math.random() * 4000;
-      this.h.status && this.h.status(this.tries > 1 ? "retry" : "connecting", this.tries);
-      conn.on("open", () => { if (conn !== this.conn) return; this.tries = 0; this.everOpen = true; this.h.status && this.h.status("online"); this.send({ t: "hello", name: this.name }); });
+      if (!(this.iceFail >= 2)) this.h.status && this.h.status(this.tries > 1 ? "retry" : "connecting", this.tries);
+      conn.on("iceStateChanged", (st) => {
+        if (conn !== this.conn || st !== "failed" || conn._blk) return;
+        conn._blk = true; this.iceFail = (this.iceFail || 0) + 1; this.connAt = 0;            // 막힌 길 → 다음 점검 때 바로 다시
+        this.h.status && this.h.status(this.iceFail >= 2 ? "blocked" : "retry", this.tries);
+      });
+      conn.on("open", () => { if (conn !== this.conn) return; this.iceFail = 0; this.tries = 0; this.everOpen = true; this.h.status && this.h.status("online"); this.send({ t: "hello", name: this.name }); });
       conn.on("data", (d) => { if (conn === this.conn) this.h.view && this.h.view(d); });
       conn.on("close", () => { if (conn === this.conn) { this.connAt = 0; this.tries = 0; this.h.status && this.h.status("lost"); } });   // 끊기면 다음 점검 때 바로 다시
       conn.on("error", () => {});

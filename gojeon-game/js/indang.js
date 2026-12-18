@@ -1,4 +1,4 @@
-/* 인당수 항해 — 반 전체 협동 + 숨은 첩자 (시뮬레이션으로 맞춘 인원표) */
+/* 인당수 항해 — 반 전체 협동 + 숨은 물귀신 (시뮬레이션으로 맞춘 인원표) */
 (function () {
   const { esc, shuffle } = APP;
   // 인원별 설정 — 500판×11가지 인원 시뮬레이션으로 맞춤 (선원 승률 45~57%, 일방적인 판 최소화)
@@ -6,16 +6,19 @@
     let spies, sizes;
     if (N >= 20) { spies = Math.round(N * 0.2); sizes = [4, 4, 5, 5, 6]; }
     else if (N >= 12) { spies = Math.round(N * 0.22); sizes = [3, 4, 4, 5, 5]; }
-    else if (N >= 10) { spies = 3; sizes = [3, 4, 4, 5, 5]; }      // 10~11명: 첩자 3명 (1만 판 시뮬에서 2명이면 선원 쪽으로 57~61% 기울었음)
+    else if (N >= 10) { spies = 3; sizes = [3, 4, 4, 5, 5]; }      // 10~11명: 물귀신 3명 (1만 판 시뮬에서 2명이면 선원 쪽으로 57~61% 기울었음)
     else if (N >= 8) { spies = 2; sizes = [3, 4, 4, 5, 5]; }
     else { spies = 2; sizes = [2, 3, 3, 4, 4]; }
     const need = N >= 10 && N < 12 ? [1, 1, 2, 2, 2] : N >= 20 || (N >= 12 && spies / N >= 0.22) ? [1, 1, 1, 2, 2] : [1, 1, 1, 1, 2];
     return { spies, sizes, need };
   }
   const LEGS = ["남경 포구", "황해 바다", "안개 해협", "용궁 물길", "인당수"];
-  const ROLE = { crew: { n: "선원", c: "var(--blue)" }, spy: { n: "용왕의 첩자", c: "var(--red)" }, simcheong: { n: "심청", c: "var(--gold)" } };
+  const ROLE = { crew: { n: "선원", c: "var(--blue)" }, spy: { n: "물귀신", c: "var(--red)" }, simcheong: { n: "심청", c: "var(--gold)" } };
 
-  function init() { return { phase: "lobby", players: {}, kicked: {}, order: [], leg: 0, results: [], cap: -1, proposal: [], votes: {}, rejects: 0, cards: {}, last: null, storm: null, assassin: null, winner: null, cfg: null, log: [], deadline: 0 }; }
+  const SUS_MAX = 2;
+  // 의심 표시: 학생마다 수상한 사람을 익명으로 최대 2명 표시 → TV 탑승자 칸에 👁 개수
+  function susCount(st) { const c = {}; for (const [k, arr] of Object.entries(st.sus || {})) if (st.players[k] && st.players[k].role) for (const t of arr) c[t] = (c[t] || 0) + 1; return c; }
+  function init() { return { phase: "lobby", sus: {}, players: {}, kicked: {}, order: [], leg: 0, results: [], cap: -1, proposal: [], votes: {}, rejects: 0, cards: {}, last: null, storm: null, assassin: null, winner: null, cfg: null, log: [], deadline: 0 }; }
   const alive = (st) => st.order.filter((t) => st.players[t].alive);
   const voters = (st) => st.order.slice();      // 바다에 빠진 사람도 찬반 투표는 계속함
   const nm = (st, t) => (st.players[t] ? st.players[t].name : "?");
@@ -71,21 +74,50 @@
   }
 
   /* ---------- 선생님 화면 ---------- */
+  /* 뱃길 지도: 남경 포구 → 인당수. 지나온 구간은 순항(돛)·실패(파손)로, 배는 지금 구간에, 끝에는 인당수 소용돌이 */
+  const WP = [[150, 92], [470, 62], [790, 94], [1110, 62], [1400, 90]];
   function route(st) {
-    const c = st.log && st.log.length && ["propose", "vote", "storm", "assassin"].includes(st.phase);   // 기록판이 있을 때는 작게
-    const D = c ? 3 : 5;
-    return `<div style="display:flex;align-items:center;gap:.6vw;margin:${c ? ".2vw 0 .5vw" : ".6vw 0 1vw"}">${LEGS.map((n, i) => {
-      const r = st.results[i]; const now = i === st.leg && st.phase !== "end";
-      const col = r === true ? "var(--green)" : r === false ? "var(--red)" : now ? "var(--gold)" : "var(--line)";
-      const size = st.cfg ? st.cfg.sizes[i] : "";
-      return `<div style="flex:1;text-align:center"><div style="width:${D}vw;height:${D}vw;margin:0 auto;border-radius:50%;border:${c ? ".25vw" : ".35vw"} solid ${col};background:${r === true ? "var(--oktint)" : r === false ? "var(--badtint)" : "var(--card)"};display:flex;align-items:center;justify-content:center;font-size:${c ? 1.4 : 2.2}vw;font-weight:900">${r === true ? "⛵" : r === false ? "🌊" : now ? "🧭" : i + 1}</div>
-        <div style="font-weight:800;margin-top:.3vw;${c ? "font-size:1vw" : ""}">${n}</div><div class="muted" style="font-size:${c ? .8 : 1}vw">${size}명 출항 · 방해 ${st.cfg ? st.cfg.need[i] : ""}장↑ 실패</div></div>${i < 4 ? `<div style="flex:.3;height:.3vw;background:var(--line)"></div>` : ""}`;
-    }).join("")}</div>`;
+    const big = !st.log || !st.log.length || st.phase === "roles" || st.phase === "end";
+    const H = 160, leg = Math.min(st.leg, 4), stormy = st.phase === "storm" || st.phase === "stormResult";
+    const sail = st.phase === "propose" && st.rejects === 0 && st.leg > 0;   // 새 구간에 들어설 때 배가 앞 구간에서 미끄러져 옴
+    const path = `M${WP[0][0]} ${WP[0][1]} ` + WP.slice(1).map((p, k) => `Q${(WP[k][0] + p[0]) / 2} ${k % 2 ? 120 : 30} ${p[0]} ${p[1]}`).join(" ");
+    let g = `<svg class="seamap ${big ? "big" : ""} ${stormy ? "stormy" : ""}" viewBox="0 0 1600 ${H}" role="img" aria-label="뱃길 지도">
+      <defs><linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${stormy ? "#5B6B82" : "#DCEBFF"}"/><stop offset="1" stop-color="${stormy ? "#34425A" : "#B9D4FB"}"/></linearGradient></defs>
+      <rect width="1600" height="${H}" rx="20" fill="url(#sea)"/>
+      ${[38, 98, 148].map((y, k) => `<path class="wv" d="M0 ${y} ${"q25 -8 50 0 ".repeat(1) + "t50 0 ".repeat(34)}" fill="none" stroke="${stormy ? "#7C8AA3" : "#C9DEFB"}" stroke-width="3" style="animation-delay:${-k}s"/>`).join("")}
+      <path d="M0 160 L0 110 Q30 80 60 100 Q85 76 115 108 L125 160Z" fill="${stormy ? "#4A5568" : "#E8DCC4"}"/>
+      <path d="${path}" fill="none" stroke="${stormy ? "#A0AEC0" : "#7FA6E8"}" stroke-width="4" stroke-dasharray="10 10"/>
+      <g transform="translate(${WP[4][0]} ${WP[4][1]})"><circle r="40" fill="${stormy ? "#2D3748" : "#8DB3F0"}" opacity=".6"/><path class="whirl" d="M0 0 m-26 0 a26 26 0 1 1 26 26 a18 18 0 1 1 -18 -18 a10 10 0 1 1 10 10" fill="none" stroke="${stormy ? "#CBD5E0" : "#fff"}" stroke-width="4"/></g>`;
+    WP.forEach((p, i) => {
+      const r = st.results[i];
+      g += `<g transform="translate(${p[0]} ${p[1]})">
+        <circle r="17" fill="${r === true ? "#12B76A" : r === false ? "#E5484D" : i === leg && st.phase !== "end" ? "#FFC53D" : "#fff"}" stroke="#fff" stroke-width="4"/>
+        <text y="7" class="sm-i">${r === true ? "✓" : r === false ? "✕" : i + 1}</text>
+        <text x="26" y="${i % 2 ? -2 : 2}" class="sm-n" text-anchor="start">${LEGS[i]}</text>
+        ${st.cfg ? `<text x="26" y="${i % 2 ? 18 : 22}" class="sm-s" text-anchor="start">${st.cfg.sizes[i]}명 출항 · 방해 ${st.cfg.need[i]}장↑ 실패</text>` : ""}</g>`;
+    });
+    if (st.phase !== "end") {
+      const p = WP[leg], q = WP[Math.max(0, leg - 1)];
+      g += `<g class="ship ${sail ? "sail" : ""}" style="--sx:${q[0] - p[0]}px;--sy:${q[1] - p[1]}px" transform="translate(${p[0]} ${p[1] - 32})"><g class="bob">
+        <path d="M-26 6 L26 6 L18 18 L-18 18Z" fill="#8B5E3C"/><path d="M-2 -34 L-2 6 L-24 6Z" fill="#fff" stroke="#C9D3E0"/><path d="M2 -28 L2 6 L20 6Z" fill="#F4F6F9" stroke="#C9D3E0"/></g></g>`;
+    }
+    if (stormy) g += `<g class="cloud" transform="translate(${WP[leg][0]} 4)"><ellipse cx="-30" cy="10" rx="48" ry="22" fill="#2D3748"/><ellipse cx="28" cy="6" rx="56" ry="26" fill="#1F2937"/><path class="bolt" d="M6 26 L-8 58 L6 56 L-4 86" stroke="#FFD43B" stroke-width="6" fill="none"/></g>`;
+    const fails = st.results.filter((x) => !x).length, oks = st.results.filter((x) => x).length;
+    g += `<g transform="translate(1585 28)"><text text-anchor="end" class="sm-hud">순항 ${"●".repeat(oks)}${"○".repeat(3 - oks)}  ·  파손 ${"●".repeat(fails)}${"○".repeat(3 - fails)}</text></g>`;
+    return `<div class="smwrap">${g}</svg></div>`;
+  }
+  function stepOf(st) {
+    const P = st.phase, tail = `제안 거부 <b>${st.rejects}</b>/5`;
+    if (P === "roles") return APP.stepper(["📜 폰으로 몰래 역할 확인"], 0);
+    if (P === "storm" || P === "stormResult") return APP.stepper(["⛈️ 폭풍 — 한 사람을 바다에"], 0);
+    if (P === "assassin") return APP.stepper(["🎯 물귀신들이 심청 찾기"], 0);
+    const k = { propose: 0, vote: 1, voteResult: 1, mission: 2, missionResult: 3 }[P];
+    return APP.stepper(["🧭 선장이 원정대 고르기", "🗳️ 모두 찬반 투표", "⚓ 원정 카드", "📜 결과"], k == null ? -1 : k, null, tail);
   }
   function header(st) {
     const s = st.results.filter((x) => x).length, f = st.results.filter((x) => !x).length;
-    return `<div class="hhead"><div><span class="htitle serif">인당수 항해</span> <span class="muted" style="margin-left:1vw">이 배에는 용왕의 첩자 <b style="color:var(--red)">${st.cfg.spies}명</b>이 숨어 있소</span></div>
-      <div style="font-size:1.4vw">⛵ 순항 <b style="color:var(--green)">${s}</b>/3 · 🌊 실패 <b style="color:var(--red)">${f}</b>/3 · 제안 거부 <b>${st.rejects}</b>/5</div></div>` + route(st);
+    return `<div class="hhead"><div><span class="htitle serif">인당수 항해</span> <span class="muted" style="margin-left:1vw">이 배에는 물귀신 <b style="color:var(--red)">${st.cfg.spies}명</b>이 숨어 있소</span></div>
+      ${stepOf(st)}</div>` + route(st);
   }
   const tkey = (st) => [st.phase, st.leg, st.cap, st.rejects].join("/");
   function timerHtml(st) { if (st.timerKey !== tkey(st)) return APP.timerBtn({ deadline: 0 }); return APP.timerBtn(st); }
@@ -102,37 +134,37 @@
   }
   function board(st) {
     if (!st.log || !st.log.length) return "";
-    return `<div class="card board" style="margin-top:1vw"><h3 style="margin-bottom:.3vw">📜 항해 기록판 <span class="muted" style="font-size:.95vw">— 누가 어느 원정대에 있었고, 누가 반대했는지 보며 첩자를 추리하시오</span></h3>
+    return `<div class="card board" style="margin-top:1vw"><h3 style="margin-bottom:.3vw">📜 항해 기록판 <span class="muted" style="font-size:.95vw">— 누가 어느 원정대에 있었고, 누가 반대했는지 보며 물귀신을 추리하시오</span></h3>
       <table><tr><th>구간</th><th>결과</th><th>선장</th><th>원정대</th><th>출항에 반대한 사람</th><th>바다로</th></tr>
       ${st.log.map((l) => `<tr><td>${LEGS[l.leg]}</td><td>${l.ok ? "⛵ 순항" : `<b style="color:var(--red)">🌊 실패 (방해 ${l.sabs})</b>`}</td><td>${esc(l.cap || "")}</td><td>${l.team.map(esc).join(", ")}</td>
         <td class="muted">${l.forced ? "(투표 없이 출항)" : l.no && l.no.length ? l.no.map(esc).join(", ") : "없음"}</td><td>${l.thrown ? esc(l.thrown) : ""}</td></tr>`).join("")}</table></div>`;
   }
-  function chipsOf(st, list, cls = "", hi) { return `<div class="chips">${list.map((t) => `<span class="chip ${cls} ${st.players[t].alive ? "" : "dead"} ${t === hi ? "on" : ""}">${t === hi ? "🧭 " : ""}${esc(nm(st, t))}</span>`).join("")}</div>`; }
+  function chipsOf(st, list, cls = "", hi, sus) { return `<div class="chips">${list.map((t) => `<span class="chip ${cls} ${st.players[t].alive ? "" : "dead"} ${t === hi ? "on" : ""}">${t === hi ? "🧭 " : ""}${esc(nm(st, t))}${sus && sus[t] ? ` <b class="eye" data-n="sus-${esc(t)}">👁${sus[t]}</b>` : ""}</span>`).join("")}</div>`; }
   function render(st, api) {
     let h = "";
     if (st.phase === "lobby") {
       const toks = Object.keys(st.players).filter((t) => st.players[t].name);
       const cfg = setup(Math.max(1, toks.length));
-      h = `<div class="hhead"><div><div class="htitle serif">인당수 항해</div><div class="hsub"><span class="srctag">〈심청전〉</span> 남경 상선에 숨은 용왕의 첩자를 찾아 인당수를 건너라</div></div></div>
+      h = `<div class="hhead"><div><div class="htitle serif">인당수 항해</div><div class="hsub"><span class="srctag">〈심청전〉</span> 남경 상선에 숨은 물귀신을 찾아 인당수를 건너라</div></div></div>
         <div class="hrow"><div class="card" style="text-align:center"><div class="qr">${APP.qrSvg(api.url)}</div><div class="muted" style="margin-top:.6vw">한 사람에 폰 하나 — QR을 찍고<br><b>자기 이름</b>을 적어 승선하세요</div><div class="code">${esc(api.code)}</div></div>
-        <div style="flex:1"><div class="card"><h3>승선한 선원 ${toks.length}명 ${toks.length >= 5 ? `<span class="muted" style="font-size:1.1vw">→ 첩자 ${cfg.spies}명 · 심청 1명 · 원정대 ${cfg.sizes.join("·")}명</span>` : ""}</h3>
+        <div style="flex:1"><div class="card"><h3>승선한 선원 ${toks.length}명 ${toks.length >= 5 ? `<span class="muted" style="font-size:1.1vw">→ 물귀신 ${cfg.spies}명 · 심청 1명 · 원정대 ${cfg.sizes.join("·")}명</span>` : ""}</h3>
           <div class="chips">${Object.keys(st.players).map((t) => APP.nameChip(t, st.players[t].needName ? "" : nm(st, t), api.online(t), true)).join("") || '<span class="muted">아직 아무도 없어요</span>'}</div>
           <div class="hint" style="margin-top:.5vw">이름 옆 ✎ = 이름 다시 쓰게 하기 · ✕ = 잘못 들어온 폰 내보내기 · 이름을 안 적은 폰은 구경만 해요</div></div>
-        <div class="card" style="margin-top:1.2vw"><h3>규칙 한눈에</h3><p>• 폰으로 몰래 역할을 확인합니다. <b style="color:var(--red)">첩자</b>는 서로를 알고, <b style="color:var(--gold)">심청</b>은 첩자를 모두 알지만 들키면 안 됩니다.<br>
-          • 항해 5구간. 선장이 원정대를 고르면 모두가 찬반 투표 → 원정대는 몰래 <b>순항</b> 또는 <b>방해</b>(첩자만 가능)를 냅니다.<br>
+        <div class="card" style="margin-top:1.2vw"><h3>규칙 한눈에</h3><p>• 폰으로 몰래 역할을 확인합니다. <b style="color:var(--red)">물귀신</b>는 서로를 알고, <b style="color:var(--gold)">심청</b>은 물귀신을 모두 알지만 들키면 안 됩니다.<br>
+          • 항해 5구간. 선장이 원정대를 고르면 모두가 찬반 투표 → 원정대는 몰래 <b>순항</b> 또는 <b>방해</b>(물귀신만 가능)를 냅니다.<br>
           • 방해가 기준 이상 나오면 그 구간은 실패. 실패하면 폭풍이 일어 반 전체 투표로 한 명을 바다에 던집니다.<br>
-          • 3구간을 무사히 건너면 선원 승리… 단, 마지막에 첩자들이 심청을 알아맞히면 용왕이 심청을 데려갑니다.</p></div>
+          • 3구간을 무사히 건너면 선원 승리… 단, 마지막에 물귀신들이 심청을 알아맞히면 심청을 물속으로 끌고 갑니다.</p></div>
         <div class="actrow" style="text-align:right;margin-top:1.2vw"><button class="hbtn big red" data-act="start" ${toks.length >= 5 ? "" : "disabled"}>출항 준비 (역할 나누기)</button></div></div></div>`;
     } else if (st.phase === "roles") {
       const toks = st.order;
-      h = header(st) + `<div class="card" style="text-align:center"><div class="big-msg" data-sfx="drum">📜 폰을 가리고 각자의 역할을 확인하시오</div><p style="font-size:1.5vw;margin-top:.6vw">첩자는 동료 첩자를, 심청은 첩자들을 알게 됩니다. 확인했으면 아무 일 없다는 듯 고개를 드시오.</p></div>
+      h = header(st) + `<div class="card" style="text-align:center"><div class="big-msg" data-sfx="drum">📜 폰을 가리고 각자의 역할을 확인하시오</div><p style="font-size:1.5vw;margin-top:.6vw">물귀신은 동료 물귀신을, 심청은 물귀신들을 알게 됩니다. 확인했으면 아무 일 없다는 듯 고개를 드시오.</p></div>
         <div class="card" style="margin-top:1vw"><h3>선장 순서</h3>${chipsOf(st, toks)}</div>
         <div class="actrow" style="text-align:right;margin-top:1.2vw"><button class="hbtn big red" data-act="sail">닻을 올려라!</button></div>`;
     } else if (st.phase === "propose") {
       h = header(st) + `<div class="card" style="text-align:center"><div class="big-msg">🧭 ${LEGS[st.leg]} — 선장 <span style="color:var(--red)">${esc(nm(st, captain(st)))}</span>, 원정대 ${legSize(st)}명을 고르시오</div>
         <p style="font-size:1.4vw;margin-top:.5vw">${forced(st) ? "⚠️ 다섯 번째 제안입니다. 이번 원정대는 투표 없이 바로 출항합니다!" : "모두 선장에게 의견을 말해 보시오. 선장은 폰으로 원정대를 고릅니다."}</p>
         ${api.online(captain(st)) ? "" : `<p style="font-size:1.3vw;color:var(--red)">⚠️ 선장의 폰 연결이 끊겼소. 잠시 기다리거나 ‘이 선장 건너뛰기’를 누르시오.</p>`}${capLine(st)}</div>
-        <div class="card ${st.log.length ? "tight" : ""}" style="margin-top:1vw"><h3>탑승자 (선장 순서)</h3>${chipsOf(st, st.order, "", captain(st))}</div>${board(st)}
+        <div class="card ${st.log.length ? "tight" : ""}" style="margin-top:1vw"><h3>탑승자 (선장 순서) <span class="muted" style="font-size:1vw;font-weight:600">👁 = 반 친구들이 폰으로 몰래 '수상하다'고 표시한 수</span></h3>${chipsOf(st, st.order, "", captain(st), susCount(st))}</div>${board(st)}
         <div class="actrow" style="text-align:right;margin-top:1vw">${timerHtml(st)} <button class="hbtn ghost" data-act="skipCap">이 선장 건너뛰기</button></div>`;
     } else if (st.phase === "vote") {
       const al = voters(st), done = al.filter((t) => t in st.votes).length;
@@ -147,39 +179,41 @@
     } else if (st.phase === "mission") {
       const done = st.proposal.filter((t) => t in st.cards).length;
       h = header(st) + `<div class="card" style="text-align:center"><div class="big-msg">⚓ 원정대는 폰으로 몰래 카드를 내시오</div><div style="margin:.8vw 0">${chipsOf(st, st.proposal, "on")}</div>
-        <p style="font-size:1.4vw">선원과 심청은 <b>순항</b>만, 첩자는 <b>순항</b> 또는 <b>방해</b>를 낼 수 있소. (${done}/${st.proposal.length}장)</p>${waitingOf(st, st.proposal, (t) => t in st.cards, api)}</div>
+        <p style="font-size:1.4vw">선원과 심청은 <b>순항</b>만, 물귀신은 <b>순항</b> 또는 <b>방해</b>를 낼 수 있소. (${done}/${st.proposal.length}장)</p>${waitingOf(st, st.proposal, (t) => t in st.cards, api)}</div>
         <div class="actrow" style="text-align:right;margin-top:1vw">${done === st.proposal.length ? `<button class="hbtn big red" data-act="reveal">카드 공개</button>` : `<button class="hbtn ghost" data-act="reveal">폰이 꺼진 사람은 순항으로 치고 공개</button>`}</div>`;
     } else if (st.phase === "missionResult") {
       const L = st.last;
-      h = header(st) + `<div class="card" style="text-align:center"><div style="display:flex;justify-content:center;gap:1vw">${L.deck.map((c, i) => `<div class="pop mcard" data-sfx="flip" data-sfxd="${i * 0.7 + 0.05}" style="animation-delay:${i * 0.7}s;width:7vw;height:10vw;border-radius:1vw;border:.3vw solid ${c === "sab" ? "var(--red)" : "var(--green)"};background:${c === "sab" ? "var(--badtint)" : "var(--oktint)"};display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:3vw">${c === "sab" ? "🌊" : "⛵"}<span style="font-size:1.2vw;font-weight:800">${c === "sab" ? "방해" : "순항"}</span></div>`).join("")}</div>
-        <div class="big-msg pop" data-sfx="${L.ok ? "good" : "bust"}" data-sfxd="${L.deck.length * 0.7 + 0.3}" style="animation-delay:${L.deck.length * 0.7 + 0.3}s;margin-top:1vw;color:${L.ok ? "var(--green)" : "var(--red)"}">${L.ok ? `${LEGS[st.leg]}을(를) 무사히 건넜소!` : `방해 ${L.sabs}장 — 배가 크게 부서졌소!`}${L.sabs && L.ok ? ` (방해 ${L.sabs}장이 있었지만 기준 ${L.need}장에 못 미쳤소)` : ""}</div></div>
+      h = header(st) + `<div class="card" style="text-align:center"><div style="display:flex;justify-content:center;gap:1vw">${L.deck.map((c, i) => `<div class="mc2 ${c}" data-sfx="flip" data-sfxd="${i * 0.7 + 0.35}"><div class="in" style="animation-delay:${i * 0.7}s">
+          <div class="bk"><span class="seal">沈<br>淸</span></div>
+          <div class="fc">${c === "sab" ? `<div class="ic">🕳️</div><b>방해</b><small>배 밑창에 구멍</small>` : `<div class="ic">⛵</div><b>순항</b><small>돛에 순풍</small>`}</div></div></div>`).join("")}</div>
+        <div class="big-msg pop" data-sfx="${L.ok ? "good" : "bust"}" data-sfxd="${L.deck.length * 0.7 + 0.3}" style="animation-delay:${L.deck.length * 0.7 + 0.3}s;margin-top:1vw;color:${L.ok ? "var(--green)" : "var(--red)"}">${L.ok ? `${LEGS[st.leg]}${APP.josa(LEGS[st.leg], "을", "를")} 무사히 건넜소!` : `방해 ${L.sabs}장 — 배가 크게 부서졌소!`}${L.sabs && L.ok ? ` (방해 ${L.sabs}장이 있었지만 기준 ${L.need}장에 못 미쳤소)` : ""}</div></div>
         <div class="actrow" style="text-align:right;margin-top:1vw"><button class="hbtn big red" data-act="after">${L.ok ? "다음으로" : "폭풍이 몰려온다…"}</button></div>`;
     } else if (st.phase === "storm") {
       const al = alive(st), done = al.filter((t) => t in st.storm.votes).length;
-      h = header(st) + `<div class="card" style="text-align:center"><div class="big-msg">⛈️ 폭풍이다! 용왕의 노여움을 달래려면 누군가를 바다에 바쳐야 하오</div>
+      h = header(st) + `<div class="card stormcard" style="text-align:center"><div class="big-msg">⛈️ 폭풍이다! 바다의 노여움을 달래려면 누군가를 바다에 바쳐야 하오</div>
         <p style="font-size:1.4vw;margin-top:.5vw">의논한 뒤 폰으로 바다에 던질 사람을 고르시오. 가장 많이 지목된 사람이 배에서 내립니다 (역할은 공개되지 않소). (${done}/${al.length}명)</p></div>${board(st)}
         <div class="actrow" style="text-align:right;margin-top:1vw">${timerHtml(st)} <button class="hbtn ghost" data-act="skipStorm">폭풍 건너뛰기</button> <button class="hbtn big red" data-act="closeStorm">마감하고 공개</button></div>`;
     } else if (st.phase === "stormResult") {
       const R = st.storm.result; const tally = Object.entries(R.tally).sort((a, b) => b[1] - a[1]).slice(0, 6);
-      h = header(st) + `<div class="card pop" style="text-align:center"><div class="big-msg" data-sfx="splash">${R.out ? `🌊 <span style="color:var(--red)">${esc(nm(st, R.out))}</span>이(가) 인당수에 몸을 던졌소…` : "아무도 지목되지 않았소."}</div>
-        <p class="muted" style="font-size:1.3vw">${R.tie ? "표가 같아 제비뽑기로 정했소. " : ""}그가 첩자였는지는 아무도 모르오.</p>
+      h = header(st) + `<div class="card stormcard" style="text-align:center">${R.out ? `<div class="fall"><span class="who">${esc(nm(st, R.out))}</span><div class="splashline"></div></div>` : ""}<div class="big-msg" data-sfx="splash">${R.out ? `🌊 <span style="color:#FFD43B">${esc(nm(st, R.out))}</span>${APP.josa(nm(st, R.out), "이", "가")} 바다에 몸을 던졌소…` : "아무도 지목되지 않았소."}</div>
+        <p class="muted" style="font-size:1.3vw">${R.tie ? "표가 같아 제비뽑기로 정했소. " : ""}그가 물귀신이었는지는 아무도 모르오.</p>
         <div style="margin-top:.6vw">${tally.map(([t, n]) => `<span class="chip">${esc(nm(st, t))} ${n}표</span>`).join(" ")}</div></div>
         <div class="actrow" style="text-align:right;margin-top:1vw"><button class="hbtn big red" data-act="nextLeg">다음 구간으로</button></div>`;
     } else if (st.phase === "assassin") {
       const spies = st.order.filter((t) => st.players[t].role === "spy");
       h = header(st) + `<div class="card pop" style="text-align:center"><div class="big-msg" data-sfx="drum">⛵ 세 구간을 무사히 건넜소! 그러나…</div>
-        <p style="font-size:1.6vw;margin-top:.6vw">용왕의 첩자들은 자리에서 일어나 정체를 밝히시오. 1분 동안 의논해 <b>심청</b>이 누구인지 지목하시오.</p>
-        <div style="margin:.8vw 0">${chipsOf(st, spies, "on")}</div><p style="font-size:1.4vw">${st.assassin.target ? "✔ 첩자들이 지목을 마쳤소." : "첩자 중 한 명이 폰으로 지목합니다."}</p></div>${board(st)}
-        <details class="card" style="margin-top:1vw"><summary class="muted" style="cursor:pointer">첩자들의 폰이 꺼졌다면: 첩자들이 말로 정한 사람을 선생님이 여기서 누르세요</summary>
+        <p style="font-size:1.6vw;margin-top:.6vw">물귀신들은 자리에서 일어나 정체를 밝히시오. 1분 동안 의논해 <b>심청</b>이 누구인지 지목하시오.</p>
+        <div style="margin:.8vw 0">${chipsOf(st, spies, "on")}</div><p style="font-size:1.4vw">${st.assassin.target ? "✔ 물귀신들이 지목을 마쳤소." : "물귀신 중 한 명이 폰으로 지목합니다."}</p></div>${board(st)}
+        <details class="card" style="margin-top:1vw"><summary class="muted" style="cursor:pointer">물귀신들의 폰이 꺼졌다면: 물귀신들이 말로 정한 사람을 선생님이 여기서 누르세요</summary>
           <div class="chips" style="margin-top:.6vw">${st.order.filter((t) => st.players[t].role !== "spy").map((t) => `<button class="hbtn ${st.assassin.target === t ? "red" : "ghost"}" data-act="hostGuess" data-tok="${esc(t)}">${esc(nm(st, t))}</button>`).join(" ")}</div></details>
         <div class="actrow" style="text-align:right;margin-top:1vw">${timerHtml(st)} <button class="hbtn big red" data-act="assassinate" ${st.assassin.target ? "" : "disabled"}>지목 공개</button></div>`;
     } else if (st.phase === "end") {
       const crew = st.winner === "crew";
       const byRole = (r) => st.order.filter((t) => st.players[t].role === r);
       h = `<div class="hhead"><div class="htitle serif">인당수 항해 — 항해 끝</div></div>${st.cfg ? route(st) : ""}
-        <div class="card pop" style="text-align:center"><div class="big-msg" style="font-size:3vw;color:${crew ? "var(--green)" : "var(--red)"}">${crew ? "⛵ 선원 승리! 배는 인당수를 건넜소" : "🌊 용왕의 첩자 승리!"}</div>
+        <div class="card pop" style="text-align:center"><div class="big-msg" style="font-size:3vw;color:${crew ? "var(--green)" : "var(--red)"}">${crew ? "⛵ 선원 승리! 배는 인당수를 건넜소" : "🌊 물귀신 승리!"}</div>
         <p style="font-size:1.5vw;margin-top:.5vw">${st.endNote || ""}</p></div>
-        <div class="hrow" style="margin-top:1vw"><div class="card" style="flex:1"><h3 style="color:var(--red)">용왕의 첩자</h3>${chipsOf(st, byRole("spy"))}</div>
+        <div class="hrow" style="margin-top:1vw"><div class="card" style="flex:1"><h3 style="color:var(--red)">물귀신</h3>${chipsOf(st, byRole("spy"))}</div>
         <div class="card" style="flex:.6"><h3 style="color:var(--gold)">심청</h3>${chipsOf(st, byRole("simcheong"))}</div></div>
         ${board(st)}
         <div class="card" style="margin-top:1vw"><h3>이야기해 봅시다</h3><p>① 누구를 믿었고, 왜 믿었나요? 무엇이 거짓을 가려내는 단서가 되었나요?<br>② 폭풍 때 한 사람을 바다에 바치기로 한 결정은 옳았나요? 공동체를 위해 한 사람이 희생하는 것을 어떻게 생각하나요?<br>③ 『심청전』의 심청은 스스로 인당수에 몸을 던졌습니다. 오늘 바다에 던져진 친구의 경우와 무엇이 같고 무엇이 다른가요?</p></div>
@@ -206,13 +240,13 @@
     if (act === "nextLeg" && st.phase === "stormResult") { st.leg++; st.rejects = 0; nextCaptain(st); return; }
     if (act === "again" && st.phase === "end") {      // 같은 학생들로 역할만 새로 나눠 한 판 더
       for (const p of Object.values(st.players)) { if (p.name && !p.needName) { p.late = false; p.alive = true; } delete p.role; }
-      Object.assign(st, { winner: null, endNote: "", assassin: null, last: null, passInfo: null, rejects: 0, proposal: [], votes: {}, cards: {}, storm: null, timerKey: null, deadline: 0 });
+      Object.assign(st, { sus: {}, winner: null, endNote: "", assassin: null, last: null, passInfo: null, rejects: 0, proposal: [], votes: {}, cards: {}, storm: null, timerKey: null, deadline: 0 });
       st.round = (st.round || 1) + 1; start(st); return;
     }
     if (act === "assassinate" && st.phase === "assassin" && st.assassin.target) {
       const hit = st.players[st.assassin.target].role === "simcheong";
       st.winner = hit ? "spy" : "crew";
-      st.endNote = hit ? `첩자들이 ${esc(nm(st, st.assassin.target))}을(를) 심청으로 지목했고… 정답이었소. 용왕이 심청을 데려갔소.` : `첩자들은 ${esc(nm(st, st.assassin.target))}을(를) 지목했지만 틀렸소. 심청은 무사하오!`;
+      st.endNote = hit ? `물귀신들이 ${esc(nm(st, st.assassin.target))}${APP.josa(nm(st, st.assassin.target), "을", "를")} 심청으로 지목했고… 정답이었소. 물귀신들이 심청을 물속으로 끌고 갔소.` : `물귀신들은 ${esc(nm(st, st.assassin.target))}${APP.josa(nm(st, st.assassin.target), "을", "를")} 지목했지만 틀렸소. 심청은 무사하오!`;
       st.phase = "end"; return;
     }
     return false;
@@ -228,6 +262,10 @@
       st.proposal = [...new Set(ids)];
       if (forced(st)) { st.last = { type: "vote", yes: [], no: [], pass: true, forced: true, team: st.proposal.slice() }; st.phase = "voteResult"; return; }
       st.votes = {}; st.phase = "vote"; return;
+    }
+    if (m.t === "sus" && p.role && st.players[m.v] && m.v !== tok && !["lobby", "roles", "end"].includes(st.phase)) {
+      const a = (st.sus[tok] || []).filter((x) => x !== m.v); if (a.length === (st.sus[tok] || []).length) { a.push(m.v); while (a.length > SUS_MAX) a.shift(); }
+      st.sus[tok] = a; return;
     }
     if (m.t === "vote" && st.phase === "vote" && p.role) { st.votes[tok] = m.v === "yes"; if (voters(st).every((t) => t in st.votes)) resolveVote(st); return; }
     if (m.t === "card" && st.phase === "mission" && st.proposal.includes(tok) && !(tok in st.cards)) {
@@ -257,15 +295,17 @@
     if (st.phase === "storm") { v.cands = alive(st).filter((t) => t !== tok).map((t) => ({ id: t, n: nm(st, t) })); v.myThrow = st.storm.votes[tok] ? nm(st, st.storm.votes[tok]) : null; }
     if (st.phase === "assassin" && p.role === "spy") { v.cands = st.order.filter((t) => st.players[t].role !== "spy").map((t) => ({ id: t, n: nm(st, t) })); v.guess = st.assassin.target ? nm(st, st.assassin.target) : null; }
     if (st.phase === "end") v.winner = st.winner;
+    if (p.role && !["lobby", "roles", "end"].includes(st.phase)) { v.susList = st.order.filter((t) => t !== tok).map((t) => ({ id: t, n: nm(st, t), dead: !st.players[t].alive })); v.mySus = st.sus[tok] || []; }
     return v;
   }
   function roleCard(v) {
     if (!v.role) return "";
     const R = ROLE[v.role];
-    const info = v.role === "spy" ? `<p>동료 첩자: <b>${v.spies.map(esc).join(", ") || "없음"}</b></p><p>원정에서 <b>방해</b> 카드를 낼 수 있어요. 들키지 않게 선원인 척하세요.</p>`
-      : v.role === "simcheong" ? `<p>당신은 첩자를 모두 알아요: <b>${v.spies.map(esc).join(", ")}</b></p><p>선원들을 돕되, 너무 티 나면 마지막에 첩자들에게 지목당해요.</p>`
-      : `<p>배를 인당수 너머로 이끄세요. 누가 첩자인지 행동과 투표로 알아내야 해요.</p>`;
-    return `<details class="pcard role" style="border-color:var(--line)"><summary style="cursor:pointer;font-weight:800">🔒 내 역할 보기 (눌러서 열기/닫기)</summary><div class="rn" style="color:${R.c};margin-top:8px">${R.n}</div>${info}</details>`;
+    const info = v.role === "spy" ? `<p>동료 물귀신: <b>${v.spies.map(esc).join(", ") || "없음"}</b></p><p>원정에서 <b>방해</b> 카드를 낼 수 있어요. 들키지 않게 선원인 척하세요.</p>`
+      : v.role === "simcheong" ? `<p>당신은 물귀신을 모두 알아요: <b>${v.spies.map(esc).join(", ")}</b></p><p>선원들을 돕되, 너무 티 나면 마지막에 물귀신들에게 지목당해요.</p>`
+      : `<p>배를 인당수 너머로 이끄세요. 누가 물귀신인지 행동과 투표로 알아내야 해요.</p>`;
+    return `<div class="pcard role peek"><div class="peek-hide">🔒 <b>내 역할 보기</b><br><span class="muted" style="font-size:14px">손가락으로 <b>꾹 누르고 있는 동안</b>만 보여요 · 옆 사람이 못 보게 폰을 가리고</span></div>
+      <div class="peek-show"><div class="rn" style="color:${R.c}">${R.n}</div>${info}</div></div>`;
   }
   function pickList(cands, need, label, act, cls = "red") {
     cands = cands.slice().sort((a, b) => String(a.n).localeCompare(String(b.n), "ko", { numeric: true }));
@@ -280,18 +320,21 @@
     const logHtml = v.log ? `<details class="pcard"><summary style="font-weight:700;cursor:pointer">📜 항해 기록 보기 (추리용)</summary>${v.log.map((l) => `<div style="margin-top:8px;font-size:14px"><b>${["남경 포구", "황해 바다", "안개 해협", "용궁 물길", "인당수"][l.leg]}</b> ${l.ok ? "⛵ 순항" : `<b style="color:var(--red)">🌊 실패(방해 ${l.sabs})</b>`}<br>선장 ${esc(l.cap || "")} · 원정대 ${l.team.map(esc).join(", ")}<br><span class="muted">반대: ${l.forced ? "투표 없이 출항" : l.no && l.no.length ? l.no.map(esc).join(", ") : "없음"}${l.thrown ? ` · 바다로: ${esc(l.thrown)}` : ""}</span></div>`).join("")}</details>` : "";
     const top = roleCard(v) + (v.alive ? "" : `<div class="pcard" style="text-align:center;background:var(--soft)">🌊 바다에 던져졌어요. 선장·원정대·폭풍 투표에는 못 나가지만, <b>찬반 투표는 계속</b>할 수 있어요. 역할은 끝까지 비밀!</div>`);
     let body = "";
-    if (v.s === "roles") body = `<div class="wait">위의 ‘내 역할 보기’를 눌러 몰래 확인하세요.</div>`;
+    if (v.s === "roles") body = `<div class="wait">위의 ‘내 역할 보기’를 <b>꾹 누르고 있는 동안</b> 몰래 확인하세요.</div>`;
     else if (v.s === "propose") body = v.isCap ? `<h2>🧭 당신이 선장! 원정대 ${v.size}명을 고르세요</h2><p class="muted">${v.forced ? "다섯 번째 제안이라 투표 없이 바로 출항해요." : "자기 자신도 고를 수 있어요."}</p>${pickList(v.cands, v.size, "원정대 확정", "propose")}`
-      : `<div class="wait">선장 <b>${esc(v.captain)}</b>이(가) 원정대를 고르는 중… 의견을 말해 보세요!${v.capIn ? `<br><span class="muted" style="font-size:14px">${v.capIn === 1 ? "다음 선장은 나예요! 누구를 데려갈지 생각해 두세요." : `내 차례까지 선장 ${v.capIn - 1}명 남았어요`}</span>` : ""}</div>`;
+      : `<div class="wait">선장 <b>${esc(v.captain)}</b>${APP.josa(v.captain, "이", "가")} 원정대를 고르는 중… 의견을 말해 보세요!${v.capIn ? `<br><span class="muted" style="font-size:14px">${v.capIn === 1 ? "다음 선장은 나예요! 누구를 데려갈지 생각해 두세요." : `내 차례까지 선장 ${v.capIn - 1}명 남았어요`}</span>` : ""}</div>`;
     else if (v.s === "vote") body = v.voter ? `<h2>🗳️ 이 원정대로 출항할까요?</h2><div class="pcard">${v.team.map(esc).join(", ")}</div>${v.myVote ? `<p style="text-align:center">내 투표: <b>${v.myVote === "yes" ? "👍 찬성" : "👎 반대"}</b> (마감 전까지 바꿀 수 있어요)</p>` : ""}
         <button class="pbtn green" data-send="vote" data-v="yes">👍 찬성</button><button class="pbtn red" data-send="vote" data-v="no">👎 반대</button>` : `<div class="wait">투표 진행 중…</div>`;
-    else if (v.s === "mission") body = v.onTeam ? (v.played ? `<div class="wait">카드를 냈어요. 화면을 보세요.</div>` : `<h2>⚓ 원정 카드를 내세요</h2><p class="muted">아무도 보지 않게 하세요.</p><button class="pbtn green" data-send="card" data-c="ok">⛵ 순항</button><button class="pbtn red" data-send="card" data-c="sab">🌊 방해</button><p class="muted" style="font-size:14px">방해는 첩자만 할 수 있어요. 선원·심청이 방해를 누르면 자동으로 순항이 됩니다.</p>`)
+    else if (v.s === "mission") body = v.onTeam ? (v.played ? `<div class="wait">카드를 냈어요. 화면을 보세요.</div>` : `<h2>⚓ 원정 카드를 내세요</h2><p class="muted">아무도 보지 않게 하세요.</p><button class="pbtn green" data-send="card" data-c="ok">⛵ 순항</button><button class="pbtn red" data-send="card" data-c="sab">🌊 방해</button><p class="muted" style="font-size:14px">방해는 물귀신만 할 수 있어요. 선원·심청이 방해를 누르면 자동으로 순항이 됩니다.</p>`)
       : `<div class="wait">원정대가 카드를 내는 중…</div>`;
     else if (v.s === "storm") body = v.alive ? `<h2>⛈️ 바다에 바칠 사람</h2>${v.myThrow ? `<p style="text-align:center">지금 지목: <b>${esc(v.myThrow)}</b></p>` : ""}${pickList(v.cands, 1, "이 사람을 지목", "throw")}` : `<div class="wait">폭풍 투표 중…</div>`;
-    else if (v.s === "assassin") body = v.role === "spy" ? `<h2>🎯 심청은 누구일까?</h2><p class="muted">첩자들과 의논한 뒤 한 명이 고르세요.</p>${v.guess ? `<p style="text-align:center">현재 지목: <b>${esc(v.guess)}</b></p>` : ""}${pickList(v.cands, 1, "심청으로 지목", "guess")}` : `<div class="wait">첩자들이 심청을 찾는 중… 들키지 마세요!</div>`;
-    else if (v.s === "end") { const mine = (v.winner === "spy") === (v.role === "spy"); body = `<div class="pcard role"><div class="rn">${mine ? "🎉 승리!" : "😢 패배"}</div><p>${v.winner === "crew" ? "선원 편이 이겼어요." : "용왕의 첩자 편이 이겼어요."}</p></div><p class="muted" style="text-align:center">선생님이 ‘한 판 더’를 누르면 이 폰으로 새 역할을 받아요.</p>`; }
+    else if (v.s === "assassin") body = v.role === "spy" ? `<h2>🎯 심청은 누구일까?</h2><p class="muted">물귀신들과 의논한 뒤 한 명이 고르세요.</p>${v.guess ? `<p style="text-align:center">현재 지목: <b>${esc(v.guess)}</b></p>` : ""}${pickList(v.cands, 1, "심청으로 지목", "guess")}` : `<div class="wait">물귀신들이 심청을 찾는 중… 들키지 마세요!</div>`;
+    else if (v.s === "end") { const mine = (v.winner === "spy") === (v.role === "spy"); body = `<div class="pcard role"><div class="rn">${mine ? "🎉 승리!" : "😢 패배"}</div><p>${v.winner === "crew" ? "선원 편이 이겼어요." : "물귀신 편이 이겼어요."}</p></div><p class="muted" style="text-align:center">선생님이 ‘한 판 더’를 누르면 이 폰으로 새 역할을 받아요.</p>`; }
     else body = `<div class="wait">화면을 보세요.</div>`;
-    return `<div class="ph"><div class="muted" style="text-align:center">⛵ ${esc(v.legName || "")}</div>${top}${body}${logHtml}</div>`;
+    const susHtml = v.susList ? `<details class="pcard sus"><summary style="font-weight:700;cursor:pointer">👁 수상한 사람 몰래 표시 <span class="muted" style="font-size:13px">(${v.mySus.length}/2 · 이름은 안 밝혀짐)</span></summary>
+      <div class="muted" style="font-size:13px;margin:6px 0">누른 사람 옆에 TV에서 👁 숫자가 올라가요. 다시 누르면 취소, 두 명까지.</div>
+      <div class="susgrid">${v.susList.slice().sort((a, b) => String(a.n).localeCompare(String(b.n), "ko")).map((c) => `<button class="pbtn sm2 ${v.mySus.includes(c.id) ? "on" : ""}" data-send="sus" data-v="${esc(c.id)}">${v.mySus.includes(c.id) ? "👁 " : ""}${esc(c.n)}${c.dead ? " 🌊" : ""}</button>`).join("")}</div></details>` : "";
+    return `<div class="ph"><div class="muted" style="text-align:center">⛵ ${esc(v.legName || "")}</div>${top}${body}${susHtml}${logHtml}</div>`;
   }
 
   function rules(st) {
@@ -299,25 +342,32 @@
     const c = st.cfg || setup(N);
     return [
       { t: "⛵ 인당수 항해 — 두 편의 싸움", b: `<table>
-        <tr><td style="width:24%"><b style="color:var(--blue)">⛵ 선원</b></td><td>대부분. 배를 인당수 너머로 이끌어야 합니다. 누가 첩자인지 <b>모릅니다.</b></td></tr>
-        <tr><td><b style="color:var(--red)">🐉 용왕의 첩자</b> (${c.spies}명)</td><td>배를 침몰시키려 합니다. <b>첩자끼리는 서로 압니다.</b> 거짓말을 해도 됩니다.</td></tr>
-        <tr><td><b style="color:var(--gold)">🌸 심청</b> (1명)</td><td>선원 편. <b>첩자를 모두 알지만</b>, 첩자들에게 들키면 마지막에 잡혀갑니다.</td></tr></table>
-        <div class="ex">역할은 각자 폰의 <b>‘내 역할 보기’</b>에서 몰래 확인합니다. 누구에게도 폰 화면을 보여 주면 안 됩니다.</div>` },
+        <tr><td style="width:24%"><b style="color:var(--blue)">⛵ 선원</b></td><td>대부분. 배를 인당수 너머로 이끌어야 합니다. 누가 물귀신인지 <b>모릅니다.</b></td></tr>
+        <tr><td><b style="color:var(--red)">👻 물귀신</b> (${c.spies}명)</td><td>배를 침몰시키려 합니다. <b>물귀신끼리는 서로 압니다.</b> 거짓말을 해도 됩니다.</td></tr>
+        <tr><td><b style="color:var(--gold)">🌸 심청</b> (1명)</td><td>선원 편. <b>물귀신을 모두 알지만</b>, 물귀신들에게 들키면 마지막에 잡혀갑니다.</td></tr></table>
+        <div class="ex">역할은 각자 폰의 <b>‘내 역할 보기’</b>를 <b>꾹 누르고 있는 동안</b>만 보입니다. 누구에게도 폰 화면을 보여 주면 안 됩니다.</div>` },
       { t: "🧭 한 구간은 이렇게 진행됩니다", b: `<div class="flow"><div><b>①</b>선장(돌아가며)이<br>원정대를 고름<br><span class="muted">${c.sizes.join("·")}명</span></div><div><b>②</b>모두 폰으로<br>👍찬성 / 👎반대<br><span class="muted">과반 찬성이면 출항</span></div>
         <div><b>③</b>원정대만 몰래<br>카드 내기<br><span class="muted">⛵순항 / 🌊방해</span></div><div><b>④</b>카드 공개<br>방해가 기준 이상이면<br><b style="font-size:1.4vw;display:inline;color:var(--red)">실패</b></div></div>
-        <div class="ex">· 선원과 심청은 <b>순항</b>만 낼 수 있습니다 (방해를 눌러도 순항으로 바뀜). 첩자는 둘 중 고를 수 있습니다.<br>· 원정대가 부결되면 다음 선장이 다시 고릅니다. <b>다섯 번째 제안</b>은 투표 없이 출항합니다.<br>· 실패 기준: 구간마다 방해 <b>${c.need.join("·")}장</b></div>` },
+        <div class="ex">· 선원과 심청은 <b>순항</b>만 낼 수 있습니다 (방해를 눌러도 순항으로 바뀜). 물귀신은 둘 중 고를 수 있습니다.<br>· 원정대가 부결되면 다음 선장이 다시 고릅니다. <b>다섯 번째 제안</b>은 투표 없이 출항합니다.<br>· 실패 기준: 구간마다 방해 <b>${c.need.join("·")}장</b></div>` },
       { t: "⛈️ 실패하면 폭풍이 옵니다", b: `<p class="big">원정이 실패하면 반 전체가 의논해 <b>한 사람을 바다에 바칩니다.</b></p>
         <p>폰으로 가장 많이 지목된 사람이 배에서 내립니다. <b>그 사람의 역할은 공개되지 않습니다.</b></p>
-        <div class="ex">바다에 빠진 사람은 선장·원정대·폭풍 투표에서 빠지지만 <b>찬반 투표는 계속</b>할 수 있습니다.<br>첩자를 잘못 짚어 선원을 바치면 선원 편만 손해!</div>` },
-      { t: "🏆 누가 이기나", b: `<table><tr><td style="width:30%"><b>⛵ 순항 3번</b></td><td>배가 인당수를 건넙니다… 그러나 마지막에 <b>첩자들이 일어나 심청을 지목</b>합니다.<br>맞히면 <b style="color:var(--red)">첩자 역전승</b>, 틀리면 <b style="color:#2f5a73">선원 승리</b>.</td></tr>
-        <tr><td><b>🌊 실패 3번</b></td><td><b style="color:var(--red)">첩자 승리</b> — 배가 가라앉습니다.</td></tr></table>
-        <div class="ex">그래서 심청은 아는 것을 너무 티 내면 안 되고, 첩자는 심청이 누구인지 끝까지 살펴야 합니다.</div>` },
-      { t: "🔍 첩자를 찾는 법", b: `<p>첩자는 말로는 얼마든지 속일 수 있습니다. <b>말보다 기록을 보세요.</b></p>
+        <div class="ex">바다에 빠진 사람은 선장·원정대·폭풍 투표에서 빠지지만 <b>찬반 투표는 계속</b>할 수 있습니다.<br>물귀신을 잘못 짚어 선원을 바치면 선원 편만 손해!</div>` },
+      { t: "🏆 누가 이기나", b: `<table><tr><td style="width:30%"><b>⛵ 순항 3번</b></td><td>배가 인당수를 건넙니다… 그러나 마지막에 <b>물귀신들이 일어나 심청을 지목</b>합니다.<br>맞히면 <b style="color:var(--red)">물귀신 역전승</b>, 틀리면 <b style="color:#2f5a73">선원 승리</b>.</td></tr>
+        <tr><td><b>🌊 실패 3번</b></td><td><b style="color:var(--red)">물귀신 승리</b> — 배가 가라앉습니다.</td></tr></table>
+        <div class="ex">그래서 심청은 아는 것을 너무 티 내면 안 되고, 물귀신은 심청이 누구인지 끝까지 살펴야 합니다.</div>` },
+      { t: "🔍 물귀신을 찾는 법", b: `<p>물귀신은 말로는 얼마든지 속일 수 있습니다. <b>말보다 기록을 보세요.</b></p>
         <table><tr><td>📜 항해 기록판</td><td>실패한 원정대에 <b>누가</b> 있었나? 두 번 실패한 원정대에 <b>겹치는 사람</b>은?</td></tr>
-        <tr><td>🗳️ 찬반 투표</td><td>수상한 원정대에 <b>찬성한 사람</b>은 누구인가? 첩자는 첩자가 낀 원정대를 밀어줍니다.</td></tr>
+        <tr><td>🗳️ 찬반 투표</td><td>수상한 원정대에 <b>찬성한 사람</b>은 누구인가? 물귀신은 물귀신이 낀 원정대를 밀어줍니다.</td></tr>
         <tr><td>🧭 선장의 선택</td><td>선장이 <b>누구를 데려가고 누구를 뺐는지</b> 보세요.</td></tr></table>
         <div class="ex">기록판은 선생님 화면과 각자 폰의 <b>‘📜 항해 기록 보기’</b>에 있습니다.</div>` },
     ];
   }
-  APP.games.indang = { title: "인당수 항해", init, render, hostAction, onMessage, tokens, view, phone, rules, setup };
+  // 폰: 역할 카드는 누르고 있는 동안만 보이게
+  function afterPhone(root) {
+    root.querySelectorAll(".peek").forEach((el) => {
+      const on = (e) => { e.preventDefault(); el.classList.add("show"); }, off = () => el.classList.remove("show");
+      el.onpointerdown = on; el.onpointerup = off; el.onpointerleave = off; el.onpointercancel = off; el.oncontextmenu = (e) => e.preventDefault();
+    });
+  }
+  APP.games.indang = { title: "인당수 항해", init, render, hostAction, onMessage, tokens, view, phone, rules, setup, afterPhone };
 })();

@@ -73,7 +73,12 @@
     for (const [id, v] of Object.entries(vals)) { const x = document.getElementById(id); if (x && x.dataset.keep !== "0" && v !== "") x.value = v; }
     if (act) { const x = document.getElementById(act); if (x) { try { x.focus(); const n = x.value.length; x.setSelectionRange && x.setSelectionRange(n, n); } catch (e) {} } }
   }
-  const APP = { games: {}, josa, esc, shuffle, qrSvg, joinUrl, fmtTime, cleanName, uniqName, hello, lobbyAct, rejoin, nameChip, timerBtn, viewBase };
+  // 지금 단계 표시: stepper(["📣 부르기", "🐚 공개"], 0, [지금 판, 전체 판], "뒤에 붙일 말")
+  function stepper(steps, cur, dots, tail) {
+    const d = dots ? `<span class="gyr">${Array.from({ length: dots[1] }, (_, i) => `<i class="${i < dots[0] - 1 ? "done" : i === dots[0] - 1 ? "on" : ""}"></i>`).join("")}</span>` : "";
+    return `<div class="gstep">${d}${steps.map((x, i) => `<div class="gs ${i === cur ? "on" : i < cur ? "done" : ""}">${x}</div>`).join('<span class="gsa">▸</span>')}${tail ? `<span class="gtail">${tail}</span>` : ""}</div>`;
+  }
+  const APP = { games: {}, stepper, josa, esc, shuffle, qrSvg, joinUrl, fmtTime, cleanName, uniqName, hello, lobbyAct, rejoin, nameChip, timerBtn, viewBase };
 
   /* ---------------- 선생님 화면 ---------------- */
   APP.hostBoot = function (gameId) {
@@ -118,7 +123,8 @@
     }
     function statusBadge() {
       const m = { online: ["연결됨", "ok"], connecting: ["연결 중…", "wait"], reconnecting: ["다시 연결 중…", "wait"], "waiting-id": ["방 다시 여는 중…", "wait"], "id-taken": ["방 번호가 이미 쓰이는 중 — 새 게임을 눌러 주세요", "bad"] }[status] || [status, "wait"];
-      return `<div class="netbadge ${m[1]}">● ${m[0]} · 방 ${esc(code)}</div>`;
+      const f = window.__host && __host.net && __host.net.iceFail ? ` · <span title="폰↔선생님 PC 직접 연결이 막힌 횟수">📵 막힌 연결 ${__host.net.iceFail}건</span>` : "";
+      return `<div class="netbadge ${m[1]}">● ${m[0]} · 방 ${esc(code)}${f}</div>`;
     }
     function commit() { save(); push(); render(); }
     const host = new NET.Host(code, {
@@ -168,7 +174,8 @@
     let code = (NET.params.get("room") || "").toUpperCase();
     let last = null, status = "connecting", client = null;
     function bar() {
-      const m = { online: "", connecting: "연결 중…", retry: "반 친구들이 한꺼번에 들어오는 중이라 조금 걸려요. 그대로 기다려 주세요…", lost: "연결이 끊겼어요. 다시 잇는 중…", "no-host": "선생님 화면을 찾는 중… (선생님 화면이 켜져 있어야 해요)", error: "연결 오류, 다시 시도 중…" }[status] || "";
+      const m = { online: "", connecting: "연결 중…", retry: "반 친구들이 한꺼번에 들어오는 중이라 조금 걸려요. 그대로 기다려 주세요…", lost: "연결이 끊겼어요. 다시 잇는 중…", "no-host": "선생님 화면을 찾는 중… (선생님 화면이 켜져 있어야 해요)", error: "연결 오류, 다시 시도 중…",
+        blocked: "📵 이 와이파이에서는 선생님 화면과 직접 연결이 막히는 것 같아요. <b>와이파이를 끄고 데이터로</b> 바꿔 보세요. (데이터였다면 반대로 학교 와이파이로) 바꾸면 저절로 다시 이어져요." }[status] || "";
       return m ? `<div class="pbar">${m}</div>` : "";
     }
     function draw() {

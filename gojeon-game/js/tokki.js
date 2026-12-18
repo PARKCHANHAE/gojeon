@@ -107,8 +107,8 @@
         <div class="ts" data-n="ts-${i}">${out ? "탈락" : `🐚 ${t.shells}`}</div><div class="muted" style="font-size:.9vw">${members(st, i).length}명</div></div>`; }).join("")}</div>`;
   }
   function bidBig(b, st) {
-    if (!b) return `<div class="big-msg">아직 아무도 부르지 않았소</div><p style="font-size:1.4vw">첫 무리가 "용궁 전체에 ○가 몇 개 이상 있소!" 하고 불러 주시오.</p>`;
-    return `<div class="bidline" data-k="bid${st.round}-${st.log.length}" data-sfx="pop"><span class="bidn">${b.cnt}</span><span class="bidf">${FACES[b.face].i}</span></div>
+    if (!b) return `<div class="muted" style="font-size:1.1vw;font-weight:700">지금 부른 말</div><div class="big-msg">아직 아무도 부르지 않았소</div><p style="font-size:1.3vw;margin:.2vw 0 0">"용궁 전체에 ○가 몇 개 이상 있소!" 하고 불러 주시오.</p>`;
+    return `<div class="muted" style="font-size:1.1vw;font-weight:700">지금 부른 말</div><div class="bidline" data-k="bid${st.round}-${st.log.length}" data-sfx="pop"><span class="bidn">${b.cnt}</span><span class="bidf">${FACES[b.face].i}</span></div>
       <div style="font-size:1.6vw;font-weight:800">"용궁 전체에 <b>${FACES[b.face].n}</b>가 <b>${b.cnt}개</b> 이상 있소!" <span class="muted" style="font-weight:600">— ${esc(st.teams[b.team].n)}</span></div>`;
   }
   function render(st, api) {
@@ -138,10 +138,10 @@
       let main = "", btn = "";
       if (st.phase === "turn") {
         const t = T[st.turn], rep = st.repTok && st.players[st.repTok] ? st.players[st.repTok].name : "?";
-        main = bidBig(st.bid, st) + `<div class="decbox"><div style="font-size:1.6vw;font-weight:900">${t.i} <b>${esc(t.n)}</b> 차례 — 대표 <b>${esc(rep)}</b>의 폰</div>
+        main = bidBig(st.bid, st) + `<div class="decbox"><div style="font-size:1.6vw;font-weight:900">지금 ${t.i} <b>${esc(t.n)}</b> 차례 <span class="muted" style="font-weight:600;font-size:1.2vw">— 대표 ${esc(rep)}의 폰으로</span></div>
           <div class="timer" data-deadline="${st.deadline}">${APP.fmtTime(st.deadline - Date.now())}</div>
           ${(() => { const c = sugTally(st), n = Object.values(c).reduce((a, b) => a + b, 0); return `<div style="font-size:1.2vw;margin:.3vw 0">무리 의견 ${n}/${Math.max(0, members(st, st.turn).length - 1)}명${n ? " — " + sugText(c) : ""}</div>`; })()}
-          <div class="muted">더 크게 부르거나 · <b>거짓말이오!</b> · 시간이 다 되면 ${st.bid ? "거짓말이오로 칩니다" : "가장 작은 수로 부릅니다"}</div></div>`;
+          <div class="muted">${st.bid ? "더 크게 부를까, <b>거짓말이오!</b>를 외칠까? · 시간이 다 되면 거짓말이오로 칩니다" : "첫 말을 부르시오 · 시간이 다 되면 가장 작은 수로 부릅니다"}</div></div>`;
         btn = `<details class="tdetail"><summary>대표 폰이 안 될 때 (선생님이 대신)</summary><div style="margin-top:.6vw">
             ${FACES.slice(0, WILD).map((f, i) => `<button class="hbtn ghost" data-act="traise" data-f="${i}" data-c="${minRaise(st, i)}">${f.i}${minRaise(st, i)}</button>`).join(" ")}
             ${st.bid ? `<button class="hbtn red" data-act="tcall">거짓말이오!</button>` : ""} <button class="hbtn ghost" data-act="passrep">대표 바꾸기</button> <button class="hbtn ghost" data-act="more">시간 +20초</button></div></details>`;
@@ -156,10 +156,11 @@
         btn = st.round >= st.rounds || alive(st).length < 2 ? `<button class="hbtn big red" data-act="end">🏆 최종 결과</button>` : `<button class="hbtn big red" data-act="next">🐚 다음 판 (${st.round + 1}/${st.rounds})</button>`;
       }
       const tot = totalShells(st);
+      const foot = `<div class="foot-info">용궁 전체 조개 <b>${tot}</b>개 · 한 가지가 나올 몫은 대략 <b>${Math.round(tot / 3)}</b>개 (🫀 토끼 간 포함)</div>`;
       h = `<div class="hhead"><div><span class="phase">${st.round}/${st.rounds}판</span> <span class="htitle serif" style="margin-left:1vw">토끼의 간</span></div>
-          <div style="font-size:1.4vw">용궁 전체 조개 <b>${tot}</b>개 · 한 가지가 나올 몫은 대략 <b>${Math.round(tot / 3)}</b>개 <span class="muted" style="font-size:1vw">(🫀 포함)</span></div></div>
+          ${APP.stepper(["📣 차례대로 더 크게 부르기", "❗ 거짓말이오! · 조개 공개"], st.phase === "turn" ? 0 : 1, [st.round, st.rounds])}</div>
         ${teamBar(st)}
-        <div class="hrow" style="margin-top:.8vw"><div style="flex:3"><div class="card" style="text-align:center">${main}</div></div>
+        <div class="hrow" style="margin-top:.8vw"><div style="flex:3"><div class="card" style="text-align:center">${main}${foot}</div></div>
           <div style="flex:1"><div class="card lead"><h3>이번 판 부른 말</h3>${st.log.slice().reverse().slice(0, 7).map((b) => `<div class="lr"><span>${st.teams[b.team].i}</span><span>${esc(st.teams[b.team].n)}</span><span><b>${FACES[b.face].i} ${b.cnt}</b></span></div>`).join("") || '<div class="muted">아직 없음</div>'}</div></div></div>
         <div class="actrow" style="text-align:right;margin-top:1vw">${btn}</div>`;
     }

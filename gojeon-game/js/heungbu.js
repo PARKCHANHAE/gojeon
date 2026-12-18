@@ -37,7 +37,8 @@
     for (const f of st.fams) f.rice += R.harvest + st.event.d;
   }
   function doReveal(st) {
-    const res = { picks: {}, thefts: [], pool: 0, toAll: 0, toSharer: 0, sharers: [], carry: st.pool || 0 };
+    const res = { picks: {}, thefts: [], pool: 0, toAll: 0, toSharer: 0, sharers: [], carry: st.pool || 0, delta: {} };
+    const before = st.fams.map((f) => f.rice);
     let pool = 0;
     for (const f of st.fams) {
       const c = st.choices[f.id] || { c: "save", auto: true };   // 안 고르면 비축
@@ -60,6 +61,7 @@
     const used = each * st.fams.length + sh * res.sharers.length;
     st.pool = Math.max(0, tot - used);     // 나누고 남은 곡식은 그대로 내년 곳간에
     Object.assign(res, { pool, tot, toAll: each, toSharer: sh });
+    for (const f of st.fams) res.delta[f.id] = f.rice - before[f.id];
     st.villageShares += res.sharers.length; st.villageSlots += st.fams.length;
     st.reveal = res;
   }
@@ -144,79 +146,83 @@
         </div>
       </div>`;
   }
-  function houses(st, api, mode) {
-    return `<div style="display:grid;grid-template-columns:repeat(${st.fams.length},1fr);gap:.8vw;margin-top:1vw">${st.fams.map((f) => {
-      const ps = Object.entries(st.players).filter(([t, p]) => p.fam === f.id);
-      const on = ps.some(([t]) => api.online(t));
-      let badge = "";
-      if (mode === "choose") badge = st.choices[f.id] ? `<span class="chip done">✔ 선택 완료</span>` : `<span class="chip">고르는 중…</span>`;
-      if (mode === "reveal" && st.reveal) { const c = st.reveal.picks[f.id]; badge = `<div class="pop flipin" style="font-size:2.2vw;animation-delay:${0.25 + 0.35 * st.fams.indexOf(f)}s" data-sfx="flip" data-sfxd="${0.25 + 0.35 * st.fams.indexOf(f)}">${CH[c.c].i}</div><b style="color:${CH[c.c].c}">${CH[c.c].n}${c.c === "greed" && c.target != null ? " → " + esc(st.fams[c.target].name) : ""}</b>${c.auto ? '<div class="muted" style="font-size:.9vw">(안 골라서 비축)</div>' : ""}`; }
-      if (mode === "autumn" && st.winter) { const w = st.winter.find((x) => x.fam === f.id); badge = w && w.starve ? `<span class="chip on" data-sfx="bad">❄️ 굶주림!</span>` : `<span class="chip done">무사히 겨울을 남</span>`; }
-      const stack = Math.min(14, Math.max(0, Math.round(f.rice / 3)));
-      return `<div class="card hcard" style="border-color:var(--cardbd);border-top-color:${f.color};text-align:center;padding:1vw">
-        <div style="font-weight:900;font-size:1.5vw;color:${f.color}">${esc(f.name)}</div>
-        <div class="muted" style="font-size:.95vw;min-height:1.3vw">${ps.length ? (on ? ps.map(([, p]) => esc(p.name)).join(" · ") : "⚠️ 폰 연결 끊김") : "폰 없음"}</div>
-        <div style="height:6vw;display:flex;flex-wrap:wrap-reverse;justify-content:center;align-content:flex-start;gap:.15vw;margin:.6vw 0">${"<span style='display:inline-block;width:1.3vw;height:.9vw;border-radius:.25vw;background:var(--gold);opacity:.75'></span>".repeat(stack)}</div>
-        <div class="rice" data-n="rice-${f.id}">${f.rice}<small>섬</small></div>
-        ${f.starve ? `<div class="muted">굶주림 ${f.starve}번</div>` : ""}
-        <div style="margin-top:.5vw;min-height:3.5vw">${badge}</div></div>`;
-    }).join("")}</div>`;
+  /* ---------- 마을 화면: 위에 '지금 일어나는 일' 한 장, 아래 가문 집 한 줄 (집마다 두 줄까지만) ---------- */
+  const ago = (t) => (t ? Math.max(0, (Date.now() - t) / 1000) : 99);
+  const dl = (base, el) => `animation-delay:${(base - el).toFixed(2)}s`;
+  function stepper(st) {
+    const S = [["market", "🌱", "봄 · 장터"], ["choose", "🤫", "여름 · 비밀 선택"], ["reveal", "📢", "공개"], ["autumn", "🎃", "가을 · 겨울"]];
+    const k = S.findIndex((x) => x[0] === st.step), Y = YEARS(st);
+    return `<div class="hstep"><span class="yr">${Array.from({ length: Y }, (_, i) => `<i class="${i < st.year ? "done" : i === st.year ? "on" : ""}"></i>`).join("")}</span>
+      ${S.map((x, i) => `<div class="hs ${i === k ? "on" : i < k ? "done" : ""}">${x[1]} ${x[2]}</div>`).join('<span class="hsa">▸</span>')}</div>`;
+  }
+  function gauge(st) {
+    const r = st.villageSlots ? st.villageShares / st.villageSlots : 0, need = R.villageNeed;
+    return `<div class="vgauge"><span>마을 곳간 <b>${st.pool || 0}섬</b></span><span class="sep"></span><span>마을 인심</span><div class="vg"><i style="width:${(r * 100).toFixed(1)}%" class="${r >= need ? "ok" : ""}"></i><b style="left:${need * 100}%"></b></div><span><b>${Math.round(r * 100)}%</b> <small>/ 목표 ${Math.round(need * 100)}%</small></span></div>`;
+  }
+  function topCard(st, y, Y) {
+    let h = "", sub = "", more = "";
+    if (st.step === "market") {
+      h = `${st.event.n === "풍년" ? "🌾" : st.event.n === "흉년" ? "🥀" : "🌱"} ${y}년째 봄 — ${st.event.n}`;
+      sub = `${st.event.t} 집집마다 쌀 <b>${R.harvest + st.event.d}섬</b>을 거두었소. 🏮 이제 <b>장터</b>에서 다른 가문과 흥정하시오.`;
+      if (y === Y) more += `<div class="tw">📯 올해가 마지막 해요! 약속을 끝까지 지킬 것인가…</div>`;
+      if (st.deadline > 0) more += `<div class="timer" data-deadline="${st.deadline}">${APP.fmtTime(st.deadline - Date.now())}</div>`;
+    } else if (st.step === "choose") {
+      const done = st.fams.filter((f) => st.choices[f.id]).length, sw = st.swallow && st.fams[st.swallow.fam];
+      h = `🤫 각 가문은 폰으로 몰래 고르시오`;
+      sub = `<b style="color:${CH.share.c}">🤝 나눔</b> · <b style="color:${CH.save.c}">🔒 비축</b> · <b style="color:${CH.greed.c}">💰 욕심</b> — <b>${done}/${st.fams.length}</b> 가문 완료`;
+      if (sw) more += `<div class="tw sw">🐦 다친 제비가 <b style="color:${sw.color}">${esc(sw.name)}</b> 마당에 떨어졌소. ${esc(sw.name)}만 몰래 정하오.</div>`;
+    } else if (st.step === "reveal") {
+      const r = st.reveal;
+      h = `📢 모든 가문의 선택 공개`;
+      if (!r.tot) sub = `올해는 아무도 곳간에 나누지 않았소.`;
+      else { const parts = [`나눈 쌀 ${r.pool}섬이 두 배로 → <b>${r.tot - r.carry}섬</b>${r.carry ? ` (+작년 ${r.carry}섬)` : ""}`]; if (r.toAll) parts.push(`모든 가문 <b>+${r.toAll}</b>`); if (r.toSharer) parts.push(`나눈 가문 <b>+${r.toSharer}</b> 더`); sub = parts.join(" · "); }
+    } else {
+      h = `🎃 가을에 박을 타고 ❄️ 겨울을 나다`;
+      sub = `${st.gourds.length ? "박이 여문 가문이 있소! " : "올해는 여문 박이 없소. "}집집마다 식량 <b>${R.eat}섬</b>을 먹었소. 모자라면 굶주림(마지막에 −${R.starvePen}점).`;
+    }
+    return `<div class="card htop"><div class="th">${h}</div><div class="ts2">${sub}</div>${more}${gauge(st)}</div>`;
+  }
+  function houseCard(st, api, f, i) {
+    const ps = Object.entries(st.players).filter(([t, p]) => p.fam === f.id), on = ps.some(([t]) => api.online(t));
+    let l1 = "", l2 = "";
+    if (st.step === "choose") {
+      l1 = st.choices[f.id] ? `<span class="chip done">✔ 선택 완료</span>` : `<span class="chip wait">고르는 중…</span>`;
+      if (st.swallow && st.swallow.fam === f.id) l2 = `<span class="sm2">🐦 제비가 왔소</span>`;
+    }
+    if (st.step === "reveal" && st.reveal) {
+      const el = ago(st.revAt), r = st.reveal, c = r.picks[f.id], d = r.delta ? r.delta[f.id] : 0;
+      l1 = `<span class="pk2 c-${c.c}" style="${dl(0.2 + 0.3 * i, el)}" data-sfx="flip" data-sfxd="${0.2 + 0.3 * i}">${CH[c.c].i} ${CH[c.c].n}${c.c === "greed" && c.target != null ? ` → ${esc(st.fams[c.target].name)}` : ""}</span>`;
+      const mine = r.thefts.find((t) => t.from === f.id), hit = r.thefts.filter((t) => t.to === f.id);
+      let why = c.auto ? "안 골라서 비축" : "";
+      if (hit.some((t) => t.ok)) why = `${hit.filter((t) => t.ok).map((t) => esc(st.fams[t.from].name)).join("·")}에게 털림`;
+      else if (mine) why = mine.ok ? "털기 성공" : "들켜서 2섬 물어 줌";
+      else if (hit.length) why = "도둑을 잡음";
+      const base = 0.2 + 0.3 * st.fams.length + 0.4;
+      l2 = `<span class="dl2 ${d > 0 ? "up" : d < 0 ? "down" : ""}" style="${dl(base, el)}"><b>${d > 0 ? "+" : ""}${d}섬</b>${why ? ` <small>${why}</small>` : ""}</span>`;
+    }
+    if (st.step === "autumn" && st.winter) {
+      const el = ago(st.autAt), w = st.winter.find((x) => x.fam === f.id), gs = st.gourds.filter((g) => g.fam === f.id);
+      if (gs.length) l1 = gs.map((g) => `<span class="gp k-${g.kind}" style="${dl(0.3, el)}">${g.kind === "treasure" ? "💎 금은보화" : g.kind === "goblin" ? "👹 도깨비" : "🍚 평범한 박"} ${g.amt >= 0 ? "+" : ""}${g.amt}</span>`).join(" ");
+      l2 = w && w.starve ? `<span class="chip on" data-sfx="bad">❄️ 굶주림!</span>` : `<span class="sm2">❄️ 식량 −${R.eat}</span>`;
+    }
+    return `<div class="hh2" style="--fc:${f.color}"><div class="hn">${esc(f.name)}</div><div class="hm">${ps.length ? (on ? ps.map(([, p]) => esc(p.name)).join(" · ") : "⚠️ 폰 연결 끊김") : "폰 없음"}</div>
+      <div class="hr"><b class="rice" data-n="rice-${f.id}">${f.rice}</b><small>섬</small></div>${f.starve ? `<div class="hst">굶주림 ${f.starve}번</div>` : ""}
+      <div class="l1">${l1}</div><div class="l2">${l2}</div></div>`;
+  }
+  function villageMap(st, api) {
+    return topCard(st, st.year + 1, YEARS(st)) + `<div class="hrow2" style="grid-template-columns:repeat(${st.fams.length},1fr)">${st.fams.map((f, i) => houseCard(st, api, f, i)).join("")}</div>`;
   }
   function yearScreen(st, api) {
     const y = st.year + 1, Y = YEARS(st);
-    const head = `<div class="hhead"><div><span class="phase">${y}/${Y}년 · ${STEPNAME[st.step]}</span>
-      <span class="htitle serif" style="margin-left:1vw">흥부네 마을</span></div>
-      <div class="muted">마을 곳간에 남은 곡식 ${st.pool || 0}섬 · 지금까지 나눔률 <b>${st.villageSlots ? Math.round(100 * st.villageShares / st.villageSlots) : 0}%</b> <span style="font-size:.9vw">(45% 넘으면 인심 좋은 마을)</span></div></div>`;
-    let center = "", btn = "", mode = "";
-    if (st.step === "market") {
-      const ev = `${st.event.n === "풍년" ? "🌾" : st.event.n === "흉년" ? "🥀" : "🌱"} ${y}년째 봄 — ${st.event.n}`;
-      const running = st.deadline > 0;
-      center = `<div class="card pop" style="text-align:center"><div class="big-msg">${ev}</div><p style="font-size:1.4vw;margin-top:.3vw">${st.event.t} 집집마다 쌀 <b>${R.harvest + st.event.d}섬</b>을 거두었소.</p>
-        ${y === Y ? `<p class="pop" style="font-size:1.7vw;color:var(--red);font-weight:900;margin:.4vw 0">📯 올해가 마지막 해요! 지금까지의 약속을 끝까지 지킬 것인가…</p>` : ""}
-        <p style="font-size:1.5vw;margin:.6vw 0">🏮 <b>장터</b> — 다른 가문과 마음껏 흥정하시오. 함께 나누자고 약속해도, 그 약속을 지킬지는 각자의 몫이오.</p>
-        ${running ? `<div class="timer" data-deadline="${st.deadline}">${APP.fmtTime(st.deadline - Date.now())}</div><div class="hint">시간이 다 되면 저절로 비밀 선택으로 넘어가요</div>` : ""}</div>`;
-      btn = running ? `<button class="hbtn ghost" data-act="extend">+1분</button> <button class="hbtn big red" data-act="choose">지금 비밀 선택 시작</button>`
-        : `<button class="hbtn ghost" data-act="choose">장터 건너뛰기</button> <button class="hbtn big red" data-act="market">장터 열기 (${APP.fmtTime(st.marketSec * 1000)})</button>`;
-    }
-    if (st.step === "choose") {
-      const done = st.fams.filter((f) => st.choices[f.id]).length;
-      const sw = st.swallow && st.fams[st.swallow.fam];
-      center = `<div class="hrow"><div class="card" style="flex:1.4;text-align:center"><div class="big-msg">🤫 각 가문은 폰으로 몰래 고르시오</div><p style="font-size:1.4vw">🤝 나눔 · 🔒 비축 · 💰 욕심 — 공개 전까지는 바꿀 수 있소. <b>(${done}/${st.fams.length} 가문 완료)</b></p></div>
-        ${sw ? `<div class="card pop" style="flex:1;text-align:center;border-color:${sw.color}"><div style="font-size:1.7vw;font-weight:900">🐦 다친 제비 한 마리가<br><span style="color:${sw.color}">${esc(sw.name)}</span> 마당에 떨어졌소!</div>
-          <p style="font-size:1.1vw;margin-top:.4vw">고쳐 줄까, 부러뜨릴까, 못 본 척할까… ${esc(sw.name)}만 폰으로 몰래 정하오.</p><p style="font-size:1.2vw">${st.swallow.choice ? "✔ 결정 완료" : "고민 중…"}</p></div>` : ""}</div>`;
-      const all = done === st.fams.length && (!sw || st.swallow.choice);
-      btn = `<button class="hbtn big red" data-act="reveal">${all ? "한꺼번에 공개!" : "기다리지 않고 공개 (안 고른 가문은 비축 · 제비는 못 본 척)"}</button>`;
-      mode = "choose";
-    }
-    if (st.step === "reveal") {
-      const r = st.reveal;
-      const theft = r.thefts.map((t) => `<div class="rise">${t.ok ? "💰" : "🚨"} <b>${esc(st.fams[t.from].name)}</b>이(가) <b>${esc(st.fams[t.to].name)}</b>의 곳간을 노렸으나… ${t.ok ? `<b style="color:var(--red)">${t.amt}섬을 빼앗았소!</b>` : `문이 잠겨 들켰소! <b>${t.amt}섬을 물어 주었소.</b>`}</div>`).join("");
-      let pool;
-      if (!r.tot) pool = `<div class="muted" style="font-size:1.3vw">올해는 곳간에 들어온 곡식이 없소.</div>`;
-      else {
-        const parts = [];
-        if (r.toAll) parts.push(`모든 가문에 <b>${r.toAll}섬</b>씩`);
-        if (r.toSharer) parts.push(`나눈 가문(${r.sharers.length}곳)에 <b>${r.toSharer}섬</b>씩 더`);
-        const left = r.tot - r.toAll * st.fams.length - r.toSharer * r.sharers.length;
-        if (left > 0) parts.push(`남은 ${left}섬은 내년 곳간으로`);
-        pool = `<div style="font-size:1.6vw">올해 ${r.pool}섬 → <b style="font-size:2.4vw;color:var(--green)">${r.tot - r.carry}섬</b> (두 배)${r.carry ? ` + 작년에 남은 ${r.carry}섬` : ""}</div><div style="margin-top:.4vw;font-size:1.15vw">${parts.join(" · ")}</div>`;
-      }
-      center = `<div class="card"><div class="hrow" style="align-items:center"><div style="flex:1;font-size:1.3vw;line-height:1.8">${theft || '<div class="muted">올해는 아무도 남의 곳간을 넘보지 않았소.</div>'}
-        ${st.swallow ? `<div class="muted" style="margin-top:.4vw">🐦 ${esc(st.fams[st.swallow.fam].name)}이(가) 제비를 어떻게 했는지는 아무도 모르오…</div>` : ""}</div>
-        <div class="card" style="text-align:center;min-width:26vw"><div class="muted">마을 곳간</div>${pool}</div></div></div>`;
-      btn = `<button class="hbtn big red" data-act="autumn">🍂 가을 — 박 타기와 겨울나기</button>`; mode = "reveal";
-    }
-    if (st.step === "autumn") {
-      const g = st.gourds.length ? `<div style="display:flex;justify-content:center;gap:1.5vw;margin-top:.6vw">${st.gourds.map((g, k) => `<div class="card pop" style="animation-delay:${k * 0.6}s;padding:.6vw 1.2vw;border-color:${g.kind === "goblin" ? "var(--red)" : g.kind === "treasure" ? "var(--gold)" : "var(--ink2)"}">
-          <div style="font-size:1.3vw;font-weight:800">${esc(st.fams[g.fam].name)}</div><div style="font-size:3vw">${g.kind === "treasure" ? "💎" : g.kind === "goblin" ? "👹" : "🍚"}</div>
-          <div style="font-size:1.3vw;font-weight:900">${g.kind === "treasure" ? "금은보화" : g.kind === "goblin" ? "도깨비가 쏟아져 나왔다!" : "평범한 박"} ${g.amt >= 0 ? "+" : ""}${g.amt}섬</div></div>`).join("")}</div>`
-        : `<div class="muted" style="font-size:1.3vw">올해는 여문 박이 없소.</div>`;
-      center = `<div class="card" style="text-align:center"><div class="big-msg" style="font-size:2vw">🎃 가을 — 슬근슬근 톱질이야!</div>${g}
-        <div style="font-size:1.4vw;margin-top:.8vw">❄️ 겨울이 와 집집마다 식량 ${R.eat}섬을 먹었소. 모자란 가문은 굶주림 표시가 남소 (마지막에 −${R.starvePen}점).</div></div>`;
-      btn = st.year >= Y - 1 ? `<button class="hbtn big red" data-act="end">${Y}년이 지났소 — 결과 보기</button>` : `<button class="hbtn big red" data-act="nextYear">${y + 1}년째 봄으로</button>`;
-      mode = "autumn";
-    }
-    return head + center + houses(st, api, mode) + `<div class="actrow" style="text-align:right;margin-top:1.2vw">${btn}</div>`;
+    const head = `<div class="hhead"><div><span class="phase">${y}/${Y}년째</span><span class="htitle serif" style="margin-left:1vw">흥부네 마을</span></div>${stepper(st)}</div>`;
+    let btn = "";
+    if (st.step === "market") btn = st.deadline > 0 ? `<button class="hbtn ghost" data-act="extend">+1분</button> <button class="hbtn big red" data-act="choose">지금 비밀 선택 시작</button>`
+      : `<button class="hbtn ghost" data-act="choose">장터 건너뛰기</button> <button class="hbtn big red" data-act="market">장터 열기 (${APP.fmtTime(st.marketSec * 1000)})</button>`;
+    if (st.step === "choose") { const sw = st.swallow; const all = st.fams.every((f) => st.choices[f.id]) && (!sw || sw.choice);
+      btn = `<button class="hbtn big red" data-act="reveal">${all ? "한꺼번에 공개!" : "기다리지 않고 공개 (안 고른 가문은 비축 · 제비는 못 본 척)"}</button>`; }
+    if (st.step === "reveal") btn = `<button class="hbtn big red" data-act="autumn">🍂 가을 — 박 타기와 겨울나기</button>`;
+    if (st.step === "autumn") btn = st.year >= Y - 1 ? `<button class="hbtn big red" data-act="end">${Y}년이 지났소 — 결과 보기</button>` : `<button class="hbtn big red" data-act="nextYear">${y + 1}년째 봄으로</button>`;
+    return head + villageMap(st, api) + `<div class="actrow" style="text-align:right;margin-top:.8vw">${btn}</div>`;
   }
   function endScreen(st, api) {
     const F = finalScores(st), Y = YEARS(st);
@@ -257,8 +263,8 @@
     if (act === "market" && st.step === "market" && !st.deadline) { st.deadline = Date.now() + st.marketSec * 1000; return; }
     if (act === "extend" && st.step === "market" && st.deadline) { st.deadline = Math.max(st.deadline, Date.now()) + 60000; return; }
     if (act === "choose" && st.step === "market") { goChoose(st); return; }
-    if (act === "reveal" && st.step === "choose") { doReveal(st); applySwallow(st); st.step = "reveal"; return; }
-    if (act === "autumn" && st.step === "reveal") { openGourds(st); doWinter(st); st.step = "autumn"; return; }
+    if (act === "reveal" && st.step === "choose") { doReveal(st); applySwallow(st); st.step = "reveal"; st.revAt = Date.now(); return; }
+    if (act === "autumn" && st.step === "reveal") { openGourds(st); doWinter(st); st.step = "autumn"; st.autAt = Date.now(); return; }
     if (act === "nextYear" && st.step === "autumn" && st.year < YEARS(st) - 1) { st.year++; beginYear(st); return; }
     if (act === "end" && st.step === "autumn" && st.year >= YEARS(st) - 1) { st.phase = "end"; return; }
     return false;

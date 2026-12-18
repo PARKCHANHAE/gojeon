@@ -91,14 +91,18 @@
     const rows = ranking(st).slice(0, n || 8);
     return `<div class="card lead"><h3>💰 남긴 이익 순위</h3>${rows.map((r) => `<div class="lr"><b>${r.rank}</b><span>${esc(r.n)}</span><span data-n="hs-${esc(r.n)}">${fmt(r.s)}</span></div>`).join("") || '<div class="muted">아직 없음</div>'}</div>`;
   }
-  function marketBars(st) {
-    const R2 = st.res, maxv = Math.max(1, ...R2.inv, ...R2.pot);
-    return `<div class="mkt">${GOODS.map((G, g) => `<div class="mg pop" style="animation-delay:${0.3 + g * 0.6}s" data-sfx="${R2.mul[g] >= 1.5 ? "coin" : R2.mul[g] < 1 && R2.inv[g] ? "bad" : "flip"}" data-sfxd="${0.3 + g * 0.6}">
-        <div class="mgh">${G.i} ${G.n}${R2.hot === g ? ' <span class="chip on" style="font-size:.9vw">오늘 가장 잘 팔림</span>' : ""}</div>
-        <div class="bar2"><span class="muted">몰린 돈</span><i style="width:${(R2.inv[g] / maxv) * 100}%;background:#C9CED6"></i><b>${R2.inv[g]}냥</b></div>
-        <div class="bar2"><span class="muted">팔린 값</span><i style="width:${(R2.pot[g] / maxv) * 100}%;background:var(--k)"></i><b>${R2.pot[g]}냥</b></div>
-        <div class="mul ${R2.mul[g] >= 1 ? "up" : "down"}">${R2.inv[g] ? `× ${R2.mul[g].toFixed(1)}` : "아무도 안 삼"}</div>
-        ${R2.corner[g] ? `<div class="corner">👑 ${esc(R2.corner[g])} 매점!</div>` : ""}</div>`).join("")}</div>`;
+  /* 장터 가게 네 곳: 돈 거는 동안엔 '?', 장이 파하면 몰린 돈 → 팔린 값과 배수 */
+  function stalls(st) {
+    const R2 = st.phase === "result" ? st.res : null;
+    return `<div class="stalls">${GOODS.map((G, g) => {
+      const d = 0.3 + g * 0.6;
+      let body = `<div class="sq">?</div><div class="sl muted">장이 파하면 값이 드러나오</div>`;
+      if (R2) body = `<div class="mul ${R2.mul[g] >= 1 ? "up" : "down"}">${R2.inv[g] ? `× ${R2.mul[g].toFixed(1)}` : "–"}</div>
+          <div class="sl">${R2.inv[g] ? `몰린 돈 <b>${R2.inv[g]}</b>냥 → 팔린 값 <b>${R2.pot[g]}</b>냥` : `아무도 안 삼 · 팔린 값 ${R2.pot[g]}냥`}</div>
+          ${R2.hot === g ? `<span class="chip on">오늘 가장 잘 팔림</span>` : ""}${R2.corner[g] ? `<span class="chip corner2">👑 ${esc(R2.corner[g])} 매점!</span>` : ""}`;
+      return `<div class="stall ${R2 && R2.hot === g ? "hot" : ""} ${R2 ? "pop" : ""}" ${R2 ? `style="animation-delay:${d}s" data-sfx="${R2.mul[g] >= 1.5 ? "coin" : R2.mul[g] < 1 && R2.inv[g] ? "bad" : "flip"}" data-sfxd="${d}"` : ""}>
+        <div class="aw"></div><div class="si">${G.i}</div><div class="sn">${G.at} ${G.n}</div>${body}</div>`;
+    }).join("")}</div>`;
   }
   function render(st, api) {
     let h = "";
@@ -129,18 +133,19 @@
       let main = "", btn = "";
       if (st.phase === "buy") {
         main = `<div class="rumor" data-sfx="whoosh"><div class="muted" style="font-size:1.1vw">📢 장터에 도는 소문</div><div class="rtxt serif">"${esc(st.ev.t)}"</div><div class="muted" style="font-size:1vw">소문은 맞을 때가 많지만, 늘 맞지는 않소</div></div>
-          <div class="decbox"><div style="font-size:1.6vw;font-weight:900">🤫 폰으로 100냥을 나눠 거시오 <span class="muted" style="font-size:1.1vw;font-weight:600">(폰에는 나만 아는 귀띔이 와 있소)</span></div>
+          <div class="decbox"><div style="font-size:1.6vw;font-weight:900">🤫 폰으로 100냥을 네 가게에 나눠 거시오 <span class="muted" style="font-size:1.1vw;font-weight:600">(폰에는 나만 아는 귀띔이 와 있소)</span></div>
           ${st.deadline ? `<div class="timer" data-deadline="${st.deadline}">${APP.fmtTime(st.deadline - Date.now())}</div>` : ""}<div class="muted">${done}/${n}명 냄 · 안 내면 100냥을 그대로 쥐고 있는 것으로 칩니다</div></div>`;
-        btn = st.deadline ? `${done < n ? `<button class="hbtn ghost" data-act="more">⏱ 시간 +30초</button> ` : ""}<button class="hbtn ghost" data-act="settle">지금 장 마감</button>` : `<button class="hbtn big red" data-act="timer">⏱ ${st.sec}초 시작</button> <button class="hbtn ghost" data-act="settle">바로 장 마감</button>`;
+        btn = st.deadline ? `${done < n ? `<button class="hbtn ghost" data-act="more">⏱ 시간 +30초</button> ` : ""}<button class="hbtn ghost" data-act="settle">지금 장 마감</button>` : `<button class="hbtn big red" data-act="timer">⏱ ${st.sec}초 시작</button> <button class="hbtn ghost" data-act="settle">바로 마감</button>`;
       } else if (st.phase === "result") {
         const R2 = st.res;
-        main = `<div class="big-msg">${st.day}번째 장이 파했소 — 물건마다 몰린 돈과 팔린 값</div>${marketBars(st)}
-          <div class="pop" style="animation-delay:3s;font-size:1.4vw;margin-top:.8vw">오늘 가장 많이 남긴 사람: ${R2.rows.slice(0, 3).filter((r) => r.gain > 0).map((r) => `<b>${esc(r.n)}</b> ${sgn(r.gain)}냥`).join(" · ") || "없음"}</div>`;
+        main = `<div class="big-msg" style="font-size:2.4vw">🏪 ${st.day}번째 장이 파했소</div>
+          <p style="font-size:1.3vw;margin:.3vw 0 0">소문은 "${esc(st.ev.t)}" — 실제로 가장 잘 팔린 것은 <b>${GOODS[R2.hot].i} ${GOODS[R2.hot].n}</b></p>
+          <p class="pop" style="animation-delay:2.8s;font-size:1.3vw;margin:.3vw 0 0">오늘 가장 많이 남긴 사람: ${R2.rows.slice(0, 3).filter((r) => r.gain > 0).map((r) => `<b>${esc(r.n)}</b> ${sgn(r.gain)}냥`).join(" · ") || "없음"}</p>`;
         btn = st.day >= st.days ? `<button class="hbtn big red" data-act="end">🏆 최종 결과</button>` : `<button class="hbtn big red" data-act="next">🏪 ${st.day + 1}번째 장 열기</button>`;
       }
       h = `<div class="hhead"><div><span class="phase">${st.day}/${st.days}번째 장</span> <span class="htitle serif" style="margin-left:1vw">허생의 장사</span></div>
-          <div style="font-size:1.4vw">장사꾼 <b>${n}</b>명 · 오늘 장에 풀린 밑천 <b>${n * R.stake}</b>냥</div></div>
-        <div class="hrow" style="margin-top:.8vw"><div style="flex:3"><div class="card" style="text-align:center">${main}</div></div>
+          ${APP.stepper(["📢 소문 듣고 몰래 돈 걸기", "🏪 장 파함 · 값 공개"], st.phase === "buy" ? 0 : 1, [st.day, st.days], `장사꾼 ${n}명`)}</div>
+        <div class="hrow" style="margin-top:.8vw"><div style="flex:3;min-width:0"><div class="card" style="text-align:center">${main}</div>${stalls(st)}</div>
           <div style="flex:1">${board(st)}</div></div>
         <div class="actrow" style="text-align:right;margin-top:1vw">${btn}</div>`;
     }
