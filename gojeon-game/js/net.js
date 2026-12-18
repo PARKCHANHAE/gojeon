@@ -1,6 +1,7 @@
 /* 선생님 화면(호스트) ↔ 학생 폰(클라이언트) 실시간 연결 — PeerJS(WebRTC) 기반, 서버 불필요 */
 (function () {
   const PREFIX = "gojeon-game-kr-";
+  const RELAY_AFTER = 12000;      // 직접 연결을 기다리는 최대 시간(ms) — 넘으면 중계로
   const params = new URLSearchParams(location.search);
 
   function peerOptions() {
@@ -31,8 +32,37 @@
     constructor(code, handlers) {
       this.code = code; this.h = handlers; this.conns = new Map(); this.retry = 0;
     }
+    onData(conn, d) {
+      if (!d || typeof d !== "object") return;
+      conn._seen = Date.now();
+      if (d.t === "ping") {
+        if (conn._token) return;                                   // 살아 있다는 신호만
+        if (conn.relay) { conn.send({ t: "__who" }); return; }     // 선생님 화면을 새로 고친 뒤 중계 폰이 핑만 보내면 → 인사를 다시 해 달라고 함
+      }
+      if (d.t === "hello" && typeof d.token === "string") {
+        const old = this.conns.get(d.token);
+        if (old && old !== conn) { try { old.close(); } catch (e) {} }
+        this.conns.set(d.token, conn); conn._token = d.token;
+      }
+      if (conn._token) this.h.message(conn._token, d);
+    }
+    // 중계: 직접 연결이 안 되는 폰은 연결 서버를 거쳐 메시지를 주고받음
+    onRelay(m) {
+      if (!m || m.type !== "CANDIDATE" || !m.payload || !m.payload.gj || !m.src) return;
+      let c = this.relays.get(m.src);
+      if (!c) {
+        const src = m.src;
+        c = { relay: true, open: true, peer: src, _at: Date.now(),
+          send: (msg) => { try { this.peer.socket.send({ type: "CANDIDATE", dst: src, payload: { gj: msg } }); } catch (e) {} },
+          close: () => { c.open = false; this.relays.delete(src); if (c._token && this.conns.get(c._token) === c) { this.conns.delete(c._token); this.h.left && this.h.left(c._token); } } };
+        this.relays.set(src, c);
+      }
+      this.onData(c, m.payload.gj);
+    }
     start() {
+      this.relays = this.relays || new Map();
       this.peer = new Peer(PREFIX + this.code, peerOptions());
+      this.peer.socket.on("message", (m) => this.onRelay(m));
       if (!this.watchT) this.watchT = setInterval(() => this.watch(), 5000);
       this.peer.on("open", () => { this.retry = 0; this.h.status && this.h.status("online"); });
       this.peer.on("connection", (conn) => {
@@ -41,17 +71,7 @@
         setTimeout(() => { if (!conn.open || !conn._token) { try { conn.close(); } catch (e) {} } }, 25000);
         // 길 찾기(ICE)가 실패한 연결 = 학교 와이파이 등이 폰↔선생님 PC 직접 연결을 막은 것 → 선생님 화면에 건수로 알림
         conn.on("iceStateChanged", (s) => { if (s === "failed" && !conn._iceFail) { conn._iceFail = true; this.iceFail = (this.iceFail || 0) + 1; this.h.left && this.h.left(); } });
-        conn.on("data", (d) => {
-          if (!d || typeof d !== "object") return;
-          conn._seen = Date.now();
-          if (d.t === "ping") { if (conn._token) return; }          // 살아 있다는 신호만
-          if (d.t === "hello" && typeof d.token === "string") {
-            const old = this.conns.get(d.token);
-            if (old && old !== conn) { try { old.close(); } catch (e) {} }
-            this.conns.set(d.token, conn); conn._token = d.token;
-          }
-          if (conn._token) this.h.message(conn._token, d);
-        });
+        conn.on("data", (d) => this.onData(conn, d));
         conn.on("close", () => { if (conn._token && this.conns.get(conn._token) === conn) { this.conns.delete(conn._token); this.h.left && this.h.left(conn._token); } });
         conn.on("error", () => {});
       });
@@ -72,6 +92,7 @@
     }
     watch() {
       const p = this.peer; if (p && !p.destroyed && p.disconnected) { try { p.reconnect(); } catch (e) {} }
+      for (const c of [...this.relays.values()]) if (Date.now() - (c._seen || c._at) > 40000) c.close();     // 40초 넘게 소식 없는 중계 폰 정리
       // 이미 닫혔거나 주인이 바뀐 연결 정리
       try { for (const list of Object.values(p.connections || {})) for (const c of list) { if (c !== this.conns.get(c._token) && Date.now() - (c._at || 0) > 30000) { try { c.close(); } catch (e) {} } } } catch (e) {}
       // 신호가 끊긴 폰이 생기거나 돌아오면 화면을 다시 그림 (⚠️ 표시)
@@ -102,7 +123,14 @@
     newPeer() {
       try { if (this.peer) this.peer.destroy(); } catch (e) {}
       const peer = new Peer(undefined, peerOptions()); this.peer = peer; this.peerAt = Date.now();
-      peer.on("open", () => { this.unav = 0; this.connect(); });
+      peer.socket.on("message", (m) => {                       // 중계로 온 화면
+        if (!this.relay || !m || m.type !== "CANDIDATE" || !m.payload || !m.payload.gj || m.src !== PREFIX + this.code) return;
+        const d = m.payload.gj; this.relayAt = Date.now();
+        if (d.t === "__who") { this.send({ t: "hello", name: this.name }); return; }
+        if (this.h.status && this._relayFirst !== true) { this._relayFirst = true; this.h.status("online"); }
+        this.h.view && this.h.view(d);
+      });
+      peer.on("open", () => { this.unav = 0; if (this.relay) this.send({ t: "hello", name: this.name }); else this.connect(); });
       peer.on("disconnected", () => { setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (e) {} }, 1500); });
       peer.on("error", (e) => {
         this.lastErr = e.type;
@@ -122,7 +150,10 @@
         else if (Date.now() - this.peerAt > 25000) this.newPeer();   // 25초 넘게 안 열리면 새로
         return;
       }
+      if (this.relay) return;
       if (this.conn && this.conn.open) return;
+      // 직접 연결이 12초 안에 안 열리면 중계로 바꿈 (연결 서버를 거쳐 주고받음 — 학교 와이파이·데이터 어디서나 됨)
+      if (this.conn && this.connAt && Date.now() - this.connAt > RELAY_AFTER) return this.goRelay();
       // 답(신호)은 받았는데 20초가 지나도 직접 길이 안 열림 → 연결 서버 혼잡이 아니라 망이 막은 것
       const pc = this.conn && this.conn.peerConnection;
       if (pc && pc.remoteDescription && !this.conn._blk && Date.now() - this.connAt > 20000 && !["connected", "completed"].includes(pc.iceConnectionState)) {
@@ -152,13 +183,21 @@
       conn.on("close", () => { if (conn === this.conn) { this.connAt = 0; this.tries = 0; this.h.status && this.h.status("lost"); } });   // 끊기면 다음 점검 때 바로 다시
       conn.on("error", () => {});
     }
+    goRelay() {
+      if (this.relay) return;
+      const old = this.conn; this.relay = true; this.everOpen = true; this.tries = 0;
+      try { if (old) old.close(); } catch (e) {}
+      const host = PREFIX + this.code;
+      this.conn = { relay: true, open: true, send: (m) => { const p = this.peer; if (!p || !p.open) throw new Error("no server"); p.socket.send({ type: "CANDIDATE", dst: host, payload: { gj: m } }); }, close() {} };
+      this.send({ t: "hello", name: this.name });
+    }
     // 접속이 안 될 때 원인을 알 수 있게 폰 화면에 보여 줄 한 줄 진단
     diag() {
       const ua = navigator.userAgent, dev = /iPhone|iPad|iPod/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : "기타";
       const p = this.peer, pc = this.conn && this.conn.peerConnection;
       const srv = !p ? "-" : p.open ? "연결" : p.disconnected ? "끊김" : "여는 중";
       const t = Math.round((Date.now() - (this.t0 || Date.now())) / 1000);
-      return `${dev} · 서버 ${srv} · 시도 ${this.tries} · 답 ${pc && pc.remoteDescription ? "받음" : "없음"} · 길 ${pc ? pc.iceConnectionState + "/" + pc.iceGatheringState : "-"} · ${t}초${this.lastErr ? " · 오류 " + this.lastErr : ""}`;
+      return `${dev}${this.relay ? " · 중계" : ""} · 서버 ${srv} · 시도 ${this.tries} · 답 ${pc && pc.remoteDescription ? "받음" : "없음"} · 길 ${pc ? pc.iceConnectionState + "/" + pc.iceGatheringState : "-"} · ${t}초${this.lastErr ? " · 오류 " + this.lastErr : ""}`;
     }
     send(msg) { msg.token = this.token; if (this.conn && this.conn.open) { try { this.conn.send(msg); return true; } catch (e) {} } return false; }
   }
