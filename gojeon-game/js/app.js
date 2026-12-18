@@ -195,7 +195,9 @@
         try { document.getElementById("nm").focus(); } catch (e) {}
         return;
       }
-      if (!last) { root.__html = ""; root.innerHTML = bar() + `<div class="ph"><h1>연결 중…</h1><p class="muted">반 전체가 한꺼번에 들어올 때는 30초쯤 걸릴 수 있어요.<br>화면을 끄거나 새로 고치지 말고 기다려 주세요.</p></div>`; return; }
+      if (!last) { root.__html = ""; root.innerHTML = bar() + `<div class="ph"><h1>연결 중…</h1><p class="muted">반 전체가 한꺼번에 들어올 때는 30초쯤 걸릴 수 있어요.<br>화면을 끄거나 새로 고치지 말고 기다려 주세요.</p><p id="diag" style="margin-top:28px;font-size:12px;color:#8B95A1;word-break:keep-all">${esc(client.diag())}</p></div>`;
+        if (!window.__diagT) window.__diagT = setInterval(() => { const d = document.getElementById("diag"); if (d && client) d.textContent = client.diag(); }, 1000);
+        return; }
       const G = APP.games[last.game];
       if (!document.body.classList.contains("t-" + last.game)) { document.body.className = document.body.className.replace(/\bt-\w+/g, "").trim() + " t-" + last.game + (document.body.classList.contains("dirB") ? "" : " dirB"); }
       const html = bar() + (last.s === "kicked" ? `<div class="ph"><h1>입장이 취소됐어요</h1><p>선생님이 이 폰의 입장을 취소했어요. 다시 들어가려면 아래를 누르세요.</p><button class="pbtn" data-send="rejoin">다시 입장하기</button></div>`

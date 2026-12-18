@@ -94,7 +94,7 @@
     setName(n) { this.name = n; localStorage.setItem("gojeon_name_" + this.code, n); }
     start() {
       // 반 전체가 한꺼번에 QR을 찍어도 몰리지 않게 0~1.5초 흩뜨려 시작
-      setTimeout(() => this.newPeer(), Math.random() * 1500);
+      this.t0 = Date.now(); setTimeout(() => this.newPeer(), Math.random() * 1500);
       setInterval(() => this.watch(), 4000);                       // 4초마다 연결 점검 → 멈춰 있으면 다시 잇기
       setInterval(() => { if (this.conn && this.conn.open) this.send({ t: "ping" }); }, 5000);   // 5초마다 "살아 있어요" 신호
       document.addEventListener("visibilitychange", () => { if (!document.hidden) this.watch(true); });
@@ -105,6 +105,7 @@
       peer.on("open", () => { this.unav = 0; this.connect(); });
       peer.on("disconnected", () => { setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (e) {} }, 1500); });
       peer.on("error", (e) => {
+        this.lastErr = e.type;
         this.h.status && this.h.status(e.type === "peer-unavailable" ? "no-host" : "error");
         if (e.type === "peer-unavailable") {
           this.connAt = 0;                                            // 선생님 화면을 못 찾음 → 다음 점검 때 바로 다시 시도
@@ -150,6 +151,14 @@
       conn.on("data", (d) => { if (conn === this.conn) this.h.view && this.h.view(d); });
       conn.on("close", () => { if (conn === this.conn) { this.connAt = 0; this.tries = 0; this.h.status && this.h.status("lost"); } });   // 끊기면 다음 점검 때 바로 다시
       conn.on("error", () => {});
+    }
+    // 접속이 안 될 때 원인을 알 수 있게 폰 화면에 보여 줄 한 줄 진단
+    diag() {
+      const ua = navigator.userAgent, dev = /iPhone|iPad|iPod/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : "기타";
+      const p = this.peer, pc = this.conn && this.conn.peerConnection;
+      const srv = !p ? "-" : p.open ? "연결" : p.disconnected ? "끊김" : "여는 중";
+      const t = Math.round((Date.now() - (this.t0 || Date.now())) / 1000);
+      return `${dev} · 서버 ${srv} · 시도 ${this.tries} · 답 ${pc && pc.remoteDescription ? "받음" : "없음"} · 길 ${pc ? pc.iceConnectionState + "/" + pc.iceGatheringState : "-"} · ${t}초${this.lastErr ? " · 오류 " + this.lastErr : ""}`;
     }
     send(msg) { msg.token = this.token; if (this.conn && this.conn.open) { try { this.conn.send(msg); return true; } catch (e) {} } return false; }
   }
